@@ -2,7 +2,7 @@
 
 Black Sea Rush is an offline 3D arcade racer set on fictional roads along Romania’s Black Sea coast. Race through Constanța’s port, drift across Mamaia’s beach circuit, take the cliff-road shortcut in Tuzla, and dive into Mangalia’s lit underpass at night.
 
-[Game website](https://beachsearush.naetech.ro/) · [Latest release](https://github.com/nmd-113/BlackSeaRush/releases/latest)
+[Game website](https://blacksearush.naetech.ro/) · [Latest release](https://github.com/nmd-113/BlackSeaRush/releases/latest)
 
 ![Black Sea Rush main menu at sunset](captures/v0.9.3/main-menu.jpg)
 
