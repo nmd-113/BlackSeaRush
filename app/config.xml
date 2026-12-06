@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
+        id="https://blacksearush.invalid/app" version="0.9.3" viewmodes="maximized">
+  <tizen:application id="BsrQ80C001.BlackSeaRush" package="BsrQ80C001" required_version="7.0"/>
+  <content src="index.html"/>
+  <feature name="http://tizen.org/feature/screen.size.all"/>
+  <icon src="icon.png"/>
+  <name>Black Sea Rush</name>
+  <tizen:profile name="tv-samsung"/>
+  <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" hwkey-event="enable"/>
+  <tizen:metadata key="http://samsung.com/tv/metadata/use.network" value="false"/>
+</widget>

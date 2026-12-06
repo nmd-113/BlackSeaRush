@@ -1,0 +1,15 @@
+/dist/
+/node_modules/
+/captures/*
+!/captures/v0.8.0/
+!/captures/v0.9.0/
+!/captures/v0.9.3/
+__pycache__/
+*.blend1
+*.wgt
+*.p12
+*.pfx
+*.key
+profiles.xml
+author-signature.xml
+signature[0-9]*.xml

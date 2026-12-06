@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'">
+  <title>Black Sea Rush</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" type="image/png" href="icon.png">
+  <link rel="preload" as="image" href="assets/menu-waterfront.jpg">
+  <link rel="preload" as="image" href="assets/menu-mamaia.jpg">
+  <link rel="preload" as="image" href="assets/menu-tuzla.jpg">
+  <link rel="preload" as="image" href="assets/menu-mangalia.jpg">
+  <script defer src="js/track.js"></script>
+  <script defer src="js/mamaia-track.js"></script>
+  <script defer src="js/coast-track.js"></script>
+  <script defer src="js/course-layout.js"></script>
+  <script defer src="js/race.js"></script>
+  <script defer src="js/career.js"></script>
+  <script defer src="js/crane-asset.js"></script>
+  <script defer src="js/course-art.js"></script>
+  <script defer src="js/vehicle-asset.js"></script>
+  <script defer src="js/logan-asset.js"></script>
+  <script defer src="js/textures.js"></script>
+  <script defer src="js/scene.js"></script>
+  <script defer src="js/mamaia-scene.js"></script>
+  <script defer src="js/coast-scene.js"></script>
+  <script defer src="js/effects.js"></script>
+  <script defer src="js/render.js"></script>
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/music.js"></script>
+  <script defer src="js/drift-input.js"></script>
+  <script defer src="js/game.js"></script>
+</head>
+<body>
+  <main id="stage">
+    <canvas id="view" width="1280" height="720" aria-label="Black Sea Rush race"></canvas>
+    <div id="game-ui">
+      <section id="loading" class="screen" aria-label="Loading Black Sea Rush">
+        <div class="loading-panel">
+          <img class="brand-icon" src="icon.png" alt="">
+          <div class="eyebrow"><span></span> BLACK SEA RUSH</div>
+          <p id="loading-status" role="status">Loading assets…</p>
+          <div class="loading-bar" aria-hidden="true"></div>
+        </div>
+      </section>
+
+      <section id="title" class="screen" hidden aria-label="Main menu">
+        <div class="title-shade"></div>
+        <div class="title-body">
+          <div class="eyebrow title-brand"><img class="brand-icon" src="icon.png" alt=""> CONSTANȚA · MAMAIA</div>
+          <h1>BLACK SEA<br><em>RUSH</em></h1>
+          <div class="title-line"></div>
+
+          <button id="start-button" type="button" class="primary" data-act="campaign" disabled>Campaign <span aria-hidden="true">→</span></button>
+          <button id="quick-button" type="button" data-act="quick" disabled>Quick Race <span aria-hidden="true">›</span></button>
+          <button type="button" data-act="settings">Settings <span aria-hidden="true">›</span></button>
+        </div>
+        <div class="title-controls"><b data-prompt="steer">← →</b> Steer <b data-prompt="confirm">Enter</b> Nitro <b data-prompt="back">Esc</b> Pause <span id="manual-controls" hidden><b data-prompt="throttle">↑</b> Accelerate</span><span class="drift-help"><b data-prompt="drift">← / →</b> Tap twice and hold the second press to drift.</span></div>
+      </section>
+
+      <section id="chapters" class="screen scrim" hidden aria-label="Select track or chapter">
+        <div class="menu chapter-menu">
+          <div class="eyebrow"><span></span><b id="chapter-mode"></b></div>
+          <h2 id="chapter-title"></h2>
+          <div id="chapter-choices" class="choices"></div>
+          <button type="button" class="back-button" data-act="chapters-back">Back <span data-prompt="back">Esc</span></button>
+        </div>
+      </section>
+
+      <section id="events" class="screen scrim" hidden aria-label="Select event">
+        <div class="menu event-menu">
+          <div class="eyebrow"><span></span><b id="event-mode"></b></div>
+          <h2 id="event-chapter"></h2>
+          <div class="event-layout">
+            <div class="choices"><div id="event-choices" class="choices"></div>
+              <button type="button" class="back-button" data-act="events-back">Back <span data-prompt="back">Esc</span></button>
+            </div>
+            <div id="event-preview" class="event-preview">
+              <div class="event-hero">
+                <div id="event-type" class="event-type"></div>
+                <h3 id="event-title"></h3>
+              </div>
+              <p id="event-description"></p>
+              <ul id="event-goals" class="goals"></ul>
+              <div id="event-lock" class="selection-note"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="garage" class="screen garage-screen" hidden aria-label="Select race car and paint">
+        <div class="garage-menu">
+          <div class="eyebrow"><span></span><b id="garage-mode"></b></div>
+          <h2>Garage</h2>
+          <div id="garage-choices" class="choices"></div>
+          <div id="garage-lock" class="selection-note"></div>
+          <strong id="paint-name" class="paint-name"></strong>
+          <div id="paint-choices" class="paint-choices" role="group" aria-label="Paint color"></div>
+          <div class="choices garage-actions">
+            <button type="button" class="primary" data-act="launch">Start race <span data-prompt="confirm">Enter</span></button>
+            <button type="button" class="back-button" data-act="garage-back">Back <span data-prompt="back">Esc</span></button>
+          </div>
+        </div>
+        <div class="garage-spec">
+          <div class="eyebrow"><span></span><b id="garage-event"></b></div>
+          <h3 id="garage-car"></h3>
+          <p id="garage-description"></p>
+          <dl id="garage-stats" class="garage-stats"></dl>
+        </div>
+      </section>
+
+      <section id="hud" hidden aria-label="Race dashboard">
+        <div class="race-info">
+          <div class="race-readout position"><small id="position-label">POS</small><div class="place-value"><strong id="place">4</strong><span id="position-total"> / 4</span></div></div>
+          <div class="race-readout race-time"><small>TIME</small><strong id="clock">0:00.00</strong></div>
+          <div class="course-progress">
+            <div class="progress" aria-label="Course progress"><div id="progress-value"></div></div>
+            <span id="progress-percent">0%</span>
+          </div>
+        </div>
+        <div class="mirror-panel">
+          <canvas id="mirror-view" width="600" height="144" aria-label="Rearview mirror showing the road behind the car"></canvas>
+        </div>
+        <div class="navigation-panel">
+          <div class="navigation-cue">
+            <span id="map-arrow" aria-hidden="true">↑</span>
+            <strong id="map-instruction">CONTINUE</strong>
+            <span id="map-distance"></span>
+          </div>
+          <div class="navigation-view">
+            <canvas id="map-view" width="432" height="266" aria-label="Navigation map showing the route ahead and nearby rivals"></canvas>
+            <strong id="map-sector">WATERFRONT</strong>
+          </div>
+        </div>
+        <div id="perf" hidden></div>
+        <div id="warning" hidden><span id="warning-main"></span><small id="warning-sub"></small></div>
+        <aside id="elimination" hidden aria-label="Elimination timer">
+          <small id="cut-label">FIRST CUT IN</small><strong id="cut-timer"></strong>
+        </aside>
+        <div class="dash">
+          <div class="speed"><strong id="speed">0</strong><small>KM/H</small></div>
+          <div class="charge">
+            <div class="charge-label"><strong id="nitro-label">NITRO</strong><small id="nitro-key">ENTER</small></div>
+            <div class="charge-meter"><div id="nitro-value"></div></div>
+            <small id="nitro-status"></small>
+          </div>
+        </div>
+      </section>
+      <div id="count" hidden aria-live="polite"></div>
+
+      <section id="pause" class="screen scrim" hidden aria-label="Pause menu">
+        <div class="menu">
+          <div class="eyebrow"><span></span><b id="pause-event"></b></div>
+          <h2>Race paused</h2>
+          <div class="choices">
+            <button type="button" class="primary" data-act="resume">Resume <span aria-hidden="true">→</span></button>
+            <button type="button" data-act="settings">Settings <span aria-hidden="true">›</span></button>
+            <button type="button" data-act="restart">Restart race <span aria-hidden="true">↻</span></button>
+            <button type="button" data-act="title">Title screen <span aria-hidden="true">↩</span></button>
+          </div>
+        </div>
+      </section>
+
+      <section id="settings" class="screen scrim" hidden aria-label="Settings">
+        <div class="menu settings-menu">
+          <div class="eyebrow"><span></span> BLACK SEA RUSH</div>
+          <h2>Settings</h2>
+          <div class="settings-grid">
+            <section class="choice-column" aria-labelledby="graphics-title">
+              <h3 id="graphics-title">Display</h3>
+              <div class="choices">
+                <button type="button" data-act="performance-mode" aria-pressed="false" aria-describedby="performance-mode-detail">Performance Mode <span id="performance-mode-setting"></span></button>
+                <button type="button" data-act="resolution">Render resolution <span id="resolution-setting"></span></button>
+                <button type="button" data-act="frame-rate">Frame rate <span id="frame-rate-setting"></span></button>
+                <button type="button" data-act="antialias">Edge smoothing <span id="antialias-setting"></span></button>
+                <button type="button" data-act="motion-blur">Motion blur <span id="motion-blur-setting"></span></button>
+                <button type="button" data-act="performance">Performance display <span id="performance-setting"></span></button>
+                <button type="button" data-act="effects">Race effects <span id="effects-setting"></span></button>
+              </div>
+            </section>
+            <section class="choice-column" aria-labelledby="driving-title">
+              <h3 id="driving-title">Driving &amp; audio</h3>
+              <div class="choices">
+                <button type="button" data-act="auto-accelerate" aria-pressed="true">Auto accelerate <span id="auto-accelerate-setting"></span></button>
+                <button type="button" data-act="sounds" aria-pressed="true">Sounds <span id="sounds-setting"></span></button>
+                <button type="button" data-act="music" aria-pressed="true">Music <span id="music-setting"></span></button>
+              </div>
+              <p id="performance-mode-detail" class="graphics-detail"></p>
+              <button type="button" class="primary" data-act="settings-back">Back <span aria-hidden="true">↩</span></button>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <section id="finish" class="screen scrim" hidden aria-label="Race results">
+        <div class="menu results">
+          <div class="eyebrow"><span></span> <b id="finish-event"></b></div>
+          <div class="result-grid">
+            <div class="result-summary">
+              <h2 id="finish-title">Finish</h2>
+              <div class="result-time" id="finish-time"></div>
+              <div class="rating" id="finish-stars"></div>
+              <div class="best" id="finish-best"></div>
+              <div class="result-car"><i id="finish-paint" aria-hidden="true"></i><span id="finish-car"></span></div>
+              <div id="finish-unlock" class="selection-note" hidden></div>
+            </div>
+            <div class="result-breakdown">
+              <ul id="finish-goals" class="goals"></ul>
+              <div class="result-stats" id="finish-stats"></div>
+              <div id="finish-perf" hidden></div>
+            </div>
+          </div>
+          <div class="choices result-actions">
+            <button type="button" class="primary" data-act="continue" id="finish-continue" hidden><b id="finish-continue-label">Next event</b> <span aria-hidden="true">→</span></button>
+            <button type="button" data-act="restart">Retry race <span aria-hidden="true">↻</span></button>
+            <button type="button" data-act="events">Events <span aria-hidden="true">↩</span></button>
+          </div>
+        </div>
+      </section>
+      <section id="problem" class="screen scrim" role="alert" hidden>
+        <div class="menu"><h2 id="problem-title"></h2><p id="problem-detail"></p></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
