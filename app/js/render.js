@@ -515,9 +515,9 @@
         // Keep taps close enough that signs and cranes form a streak instead of separate echoes.
         vec2 travel=ray*mask*uBlur;
         #ifdef PERFORMANCE_MODE
-        travel*=min(1.0,.008/max(.0001,length(travel)));
+        travel*=min(1.0,.010/max(.0001,length(travel)));
         #else
-        travel*=min(1.0,.013/max(.0001,length(travel)));
+        travel*=min(1.0,.020/max(.0001,length(travel)));
         #endif
         mask*=clearOfVehicle(uv-travel);
         if(mask>.025){
@@ -529,7 +529,7 @@
             texture2D(uScene,uv-travel*.74).rgb*.22+
             texture2D(uScene,uv-travel).rgb*.15;
           #endif
-          center=mix(center,trail,mask*.53);
+          center=mix(center,trail,mask*.60);
         }
       }
       gl_FragColor=vec4(center,1.);
@@ -998,7 +998,7 @@
       const travelBias=travel*clamp(velocity/24,0,1)*(wreck?.13:car.slide?.77:.66);
       const desiredBoom=player.h+(title?.38:travelBias+intro*.19-reveal*.14);
       const boom=previous?previous.boom+ease(0,angleDifference(desiredBoom,previous.boom),5.7):desiredBoom;
-      const distance=ease(previous?.distance,title?8.85:6.14+speed*.44+flight*1.16+thrust*.24+impact*.42+intro,4.8);
+      const distance=ease(previous?.distance,title?8.85:6.14+speed*.58+flight*1.16+thrust*.48+impact*.42+intro,4.8);
       const pathRatio=clamp(1-player.k*d,.72,1.24);
       const station=s-distance*Math.cos(boom-player.h)/pathRatio;
       const road=at(station);
@@ -1018,12 +1018,14 @@
       const lead=ease(previous?.lead,title?-.31:clamp(angleDifference(leadRoad.h,player.h)*.76+travelBias*.13,-.11,.11)-intro*.12,5.8);
       const {x,y,z}=q, dx=player.x-x, dz=player.z-z;
       const h=Math.atan2(dx,dz)+lead;
-      this.fov=ease(this.fov,title?1.12:1+speed*.176+thrust*.104,5.4);
+      this.fov=ease(this.fov,title?1.12:1+speed*.22+thrust*.18,5.4);
       const tan=.47*this.fov, gx=tan*16/9, f=820, n=NEAR;
       // Aim from the actual eye to the coupe, even when a wall shortened the boom.
-      const pitchKick=ease(previous?.pitchKick,impact*.014*(car.impactForward||0),12);
+      const pitchKick=ease(previous?.pitchKick,impact*.014*(car.impactForward||0)+thrust*.009,9);
       const pitch=Math.atan2(player.y+alt+.58-y,Math.hypot(dx,dz))+Math.atan(tan*.38)+pitchKick;
-      const roll=ease(previous?.roll,impact*.023*(car.impactSide||0),10);
+      const steering=clamp(car.steer||0,-1,1);
+      const actionRoll=clamp(steering*speed*.018+travelBias*.024+impact*.030*(car.impactSide||0),-.055,.055);
+      const roll=ease(previous?.roll,actionRoll,7.5);
       const sin=Math.sin(h),cos=Math.cos(h),sp=Math.sin(pitch),cp=Math.cos(pitch);
       const cr=Math.cos(roll), sr=Math.sin(roll);
       const right=[cos*cr-sin*sp*sr,cp*sr,-sin*cr-cos*sp*sr];
@@ -1360,7 +1362,7 @@
       const {speed,boostThrust}=race.player;
       const nitro=clamp(boostThrust||0,0,1.3)*clamp(speed/30,0,1);
       const blur=this.motionBlur && (mode==='running'||mode==='finishing')
-        ? clamp((speed-17)*.00114+nitro*.096,0,.205) : 0;
+        ? clamp(BSR.smooth((speed-16)/55)*.105+nitro*.16,0,.24) : 0;
       const useTarget=!!this.target&&(this.antialias||blur>.001);
       if(useTarget)gl.bindFramebuffer(gl.FRAMEBUFFER,this.target.framebuffer);
       this.count.calls=this.count.triangles=0;

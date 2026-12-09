@@ -1,5 +1,5 @@
 (() => {
-  const { Race, Renderer, Sound, FIXED, track, clamp, mix, starsFor, RESOLUTIONS, resolutionWidth,
+  const { Race, Renderer, Sound, FIXED, DRIFT_CHARGE_START, track, clamp, mix, starsFor, eventForCar, RESOLUTIONS, resolutionWidth,
     Career, carsCatalog, paints, chapters } = BSR;
   const { PORT, PORT_APEX, YARD, BLUFF, UPLANDS, OVERLOOK, ramp } = track;
   const $ = id => document.getElementById(id);
@@ -12,7 +12,7 @@
     'performance-mode-setting','performance-mode-detail',
     'auto-accelerate-setting','sounds-setting','music-setting','manual-controls','elimination','cut-label','cut-timer',
     'chapter-mode','chapter-title','event-mode','event-chapter','event-title','event-description','event-lock','event-type',
-    'garage-mode','garage-car','garage-description','garage-event','garage-lock','paint-name',
+    'garage-mode','garage-car','garage-description','garage-event','garage-event-targets','garage-lock','paint-name',
     'finish-title','finish-time','finish-event','finish-stars','finish-best','finish-stats','finish-perf','finish-car','finish-unlock',
     'finish-continue','finish-continue-label','pause-event']) elements[id] = $(id);
   const menus = ['title','chapters','events','garage','pause','settings','finish'];
@@ -442,15 +442,16 @@
   function showEvent(index) {
     const event=chapter().events[index];
     if (!event) return;
+    const previewEvent=eventForCar(event,chosenCar());
     eventIndex=index;
     write('event-title',event.name);
     write('event-type',ruleName(event)+'  /  '+rivalsLabel(event));
     const ends=event.elimination?(event.firstCut?'First cut at '+event.firstCut+' seconds, then every '+event.cutInterval+' seconds.':
       event.cutInterval?'Last place is cut every '+event.cutInterval+' seconds.':'First cut at 12 seconds, then every 7.25 seconds.'):
       event.trial?'Beat the target times to earn stars.':event.points?'Each gate awards 8 points for first down to 1 for eighth.':'Earn stars by finishing on the podium.';
-    write('event-description',ends);
+    write('event-description',ends+(event.trial?' Targets are tuned to '+chosenCar().name+' and retune when you select a different car.':''));
     const saved=career.record(event,playMode);
-    showGoals($('event-goals'),event,saved.stars);
+    showGoals($('event-goals'),previewEvent,saved.stars);
     const previous=chapter().events.slice(0,index).find(item=>career.record(item,'campaign').stars===0);
     const message=lockedEvent(index) && previous ? 'Earn a star in '+previous.name+' to unlock' :
       event.points ? (saved.points!==null ? 'Best score · '+saved.points+' pts' : '') :
@@ -505,6 +506,7 @@
   function refreshGarage() {
     const model=chosenCar(), paint=career.paintFor(model);
     const unlocked=career.carOpen(model,playMode);
+    race=new Race(chosenEvent(),{model,color:paint.color});
     Array.from($('garage-choices').children).forEach((button,index)=>{
       button.setAttribute('aria-pressed',String(index===lastCar[playMode]));
     });
@@ -517,6 +519,8 @@
     write('paint-name','Paint · '+paint.name);
     write('garage-car',model.name);
     write('garage-description',model.description);
+    write('garage-event-targets',race.event.trial ? 'Targets for '+model.name+': '+race.event.targets.slice().reverse()
+      .map((target,index)=>(index+1)+'★ '+timeString(target)).join(' · ') : '');
     const stats=$('garage-stats');
     stats.replaceChildren();
     for (const [label,multiplier] of [['Acceleration',model.acceleration],['Top speed',model.topSpeed],['Grip',model.grip],['Drift',model.drift]]) {
@@ -527,7 +531,6 @@
       field.append(title,value);
       stats.appendChild(field);
     }
-    race=new Race(chosenEvent(),{model,color:paint.color});
     renderer.reset();
     rebase();
     invalidate();
@@ -894,7 +897,7 @@
   function steerReleased(direction,source,now) {
     if (mode!=='running') return;
     if (driftInput.held?.source===source && driftInput.held.direction===direction) {
-      drift ||= driftInput.advance(now,BSR.canStartDrift(race.player));
+      drift ||= driftInput.advance(now,BSR.canStartDrift(race.player,direction));
     }
     driftInput.release(source,direction,now);
   }
@@ -1080,7 +1083,7 @@
         if (now-gesture.started>REMOTE_HOLD_CONFIRM_MS) driftInput.cancel('key');
       } else {
         const direction=gesture?.direction||0;
-        drift ||= driftInput.advance(now,aim*direction>.25&&BSR.canStartDrift(race.player));
+        drift ||= driftInput.advance(now,aim*direction>.25&&BSR.canStartDrift(race.player,direction));
       }
     }
   }
@@ -1114,7 +1117,8 @@
     write('map-instruction',cue.label);
     write('map-distance',cue.distance);
     dash.classList.toggle('boosting',c.boost>0);
-    write('nitro-label',c.boost > 0 ? (c.boostClean ? 'EXIT BOOST' : 'BOOST') : c.chain >= .43 ? 'DRIFT' : 'NITRO');
+    write('nitro-label',c.boost > 0 ? (c.boostClean ? 'EXIT BOOST' : 'BOOST') :
+      c.driftChargeTime >= DRIFT_CHARGE_START ? 'DRIFT' : 'NITRO');
     write('nitro-status',c.pickupTimer>0 ? 'NITRO PICKUP' : c.propTimer>0 ? 'PROP HIT · +NITRO' : c.airborne ? 'AIRTIME CHARGE' :
       c.exitWindow>0 ? 'BOOST ON EXIT' : c.drafting&&c.nitro<1 ? 'DRAFTING' : '');
     const nitroKey=prompts[inputMode].confirm.toUpperCase();

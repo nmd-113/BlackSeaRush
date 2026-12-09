@@ -3,23 +3,27 @@
   const FIXED = 1 / 60;
   const BOOST_COST = .20, BOOST_TIME = 2.26, AIR_GRAVITY = 14.6;
   const NITRO_PER_SECOND = BOOST_COST / BOOST_TIME;
-  const DRIFT_RELEASE = .46;
-  const PICKUP_CHARGE = .42, DRAFT_CHARGE = .026;
+  const DRIFT_RELEASE = 1.08;
+  const PICKUP_CHARGE = .24, DRAFT_CHARGE = .05;
+  const DRIFT_CHARGE_START = .36, DRIFT_CHARGE_CONTROLLED = .12, DRIFT_CHARGE_ASSISTED = .06;
+  const DRIFT_SLIP_MIN = .055, DRIFT_SLIP_FULL = .225, DRIFT_CHARGE_MIN_MULTIPLIER = .5;
+  const AIRTIME_CHARGE_RATE = .04, AIRTIME_CHARGE_MAX = .08;
+  const CLEAN_LANDING_CHARGE = .06, BARREL_ROLL_CHARGE = .10;
   const WET_GRIP = .83;
   const TOP_SPEED = 74.4, BOOST_SPEED = 17.8;
   const RIVAL_PROFILES = {
     opening: {pace:.970, corner:.39, acceleration:.98, vision:.86, inside:280, boostReserve:.21, risk:0},
     sprint: {pace:.989, corner:.53, acceleration:1, vision:1.10, inside:360, boostReserve:.18, risk:0},
-    storm: {pace:.978, corner:.59, acceleration:1, vision:1.17, inside:345, boostReserve:.22, risk:1},
-    mamaia: {pace:.997, corner:.55, acceleration:1.006, vision:1.17, inside:365, boostReserve:.17, risk:0},
-    mamaiaPoints: {pace:1.003, corner:.61, acceleration:1.012, vision:1.22, inside:380, boostReserve:.15, risk:0},
-    mamaiaNight: {pace:1.005, corner:.67, acceleration:1.015, vision:1.24, inside:355, boostReserve:.16, risk:1},
-    ridge: {pace:.991, corner:.57, acceleration:1.007, vision:1.19, inside:345, boostReserve:.17, risk:0},
-    climb: {pace:.998, corner:.62, acceleration:1.012, vision:1.23, inside:355, boostReserve:.16, risk:0},
-    cliffs: {pace:1.004, corner:.67, acceleration:1.017, vision:1.25, inside:363, boostReserve:.16, risk:0},
-    boulevard: {pace:.997, corner:.60, acceleration:1.012, vision:1.22, inside:345, boostReserve:.17, risk:0},
-    marina: {pace:1.003, corner:.65, acceleration:1.017, vision:1.25, inside:359, boostReserve:.16, risk:0},
-    quayside: {pace:1.008, corner:.70, acceleration:1.022, vision:1.28, inside:374, boostReserve:.15, risk:1}
+    storm: {pace:.995, corner:.62, acceleration:1.008, vision:1.17, inside:345, boostReserve:.22, risk:1},
+    mamaia: {pace:.999, corner:.65, acceleration:1.010, vision:1.17, inside:365, boostReserve:.17, risk:0},
+    mamaiaPoints: {pace:1.005, corner:.70, acceleration:1.016, vision:1.22, inside:380, boostReserve:.15, risk:0},
+    mamaiaNight: {pace:1.012, corner:.74, acceleration:1.020, vision:1.24, inside:355, boostReserve:.16, risk:1},
+    ridge: {pace:1.014, corner:.76, acceleration:1.022, vision:1.19, inside:345, boostReserve:.17, risk:0},
+    climb: {pace:1.020, corner:.80, acceleration:1.028, vision:1.23, inside:355, boostReserve:.16, risk:0},
+    cliffs: {pace:1.026, corner:.84, acceleration:1.034, vision:1.25, inside:363, boostReserve:.16, risk:0},
+    boulevard: {pace:1.028, corner:.86, acceleration:1.036, vision:1.22, inside:345, boostReserve:.17, risk:0},
+    marina: {pace:1.034, corner:.89, acceleration:1.041, vision:1.25, inside:359, boostReserve:.16, risk:0},
+    quayside: {pace:1.040, corner:.92, acceleration:1.046, vision:1.28, inside:374, boostReserve:.15, risk:1}
   };
   const podiumPlaces = [3,2,1];
   const sprintGoals = ['Finish in the top 3','Finish in the top 2','Win the race'];
@@ -63,12 +67,25 @@
   ];
   function starsFor(event,time,place) {
     if (!(time>0)) return 0;
-    if (event.trial) return event.targets.filter(target=>Math.round(time*100)<=target*100).length;
+    if (event.trial) return event.targets.filter(target=>Math.round(time*100)<=Math.round(target*100)).length;
     return place>0 ? podiumPlaces.filter(target=>place<=target).length : 0;
   }
   const approach = (value, target, amount) => value + clamp(target - value, -amount, amount);
   const GRACE = 12, CUT_INTERVAL = 7.25;
   const standardHandling = { acceleration:1, topSpeed:1, grip:1, drift:1 };
+  function eventForCar(event,model) {
+    event=events.find(item=>item.id===event?.id) || event;
+    if(!event?.targets)return event;
+    const topSpeed=Number.isFinite(model?.topSpeed) ? clamp(model.topSpeed,.82,1.35) : 1;
+    const acceleration=Number.isFinite(model?.acceleration) ? clamp(model.acceleration,.82,1.35) : 1;
+    const targetScale=1+clamp((topSpeed-1)*.34+(acceleration-1)*.14,-.02,.08);
+    const targets=event.targets.map(target=>Math.round(target/targetScale*100)/100);
+    const starGoals=targets.slice().reverse().map(target=>{
+      const minutes=Math.floor(target/60),seconds=(target-minutes*60).toFixed(2).padStart(5,'0');
+      return `Finish in ${minutes}:${seconds} or faster`;
+    });
+    return {...event,targets,starGoals};
+  }
   const wheelRadii = { 'harbour-gt':.322, 'vesper-r':.344, 'tomis-rs':.314 };
   const gridWheelRadii=[wheelRadii['harbour-gt'],wheelRadii['vesper-r'],wheelRadii['tomis-rs']];
   const rivals = [
@@ -89,17 +106,19 @@
     {kind:'truck',width:2.55,length:16.61,height:4,cruise:20.0,radius:.52,color:'#d9ddd9'},
     {kind:'motorcycle',width:.80,length:2.10,height:1.50,cruise:30.3,radius:.30,color:'#b75545'}
   ];
-  const waterfrontTraffic=[565,1140,1760,2530,3730,4340,5010,5660,6360,7030,7690];
+  const waterfrontTraffic=[565,840,1140,1390,1760,2140,2530,2990,3730,4100,4340,4770,
+    5010,5320,5660,6000,6360,6680,7030,7370,7690,8180];
   const coastTraffic={
-    mamaia:[1010,1820,2405],
-    tuzla:[1040,2140,3640,4310],
-    mangalia:[720,1520,2040,3320]
+    mamaia:[900,1350,1800,2400,2850,3300],
+    tuzla:[520,1080,1640,2180,2620,3610,4150,4660],
+    mangalia:[500,1050,1580,2140,2700,3350]
   };
   function trafficPlan(event,course) {
     if(!event.surfaceTrack){
-      if(event.elimination)return [1550,2980,4440,6100,7520,8090].map((s,type)=>({s,type}));
+      if(event.elimination)return [750,1450,2150,2850,3700,4450,5150,5850,6550,7250,7850]
+        .map((s,type)=>({s,type}));
       const base=waterfrontTraffic.map((s,type)=>({s,type}));
-      if(!event.trial)base.push({s:3410,type:1},{s:8100,type:3});
+      if(!event.trial)base.push({s:3410,type:1});
       return base.sort((a,b)=>a.s-b.s);
     }
     const stations=coastTraffic[event.surfaceTrack];
@@ -117,7 +136,7 @@
   function car(id,s,d,color) {
     return { id,s,d,color,speed:0,lateral:0,steer:0,slip:0,roll:0,pitch:0,
       nitro:.18,boost:0,boostThrust:0,boostRunoff:0,boostClean:false,
-      boostPulse:0,boostAge:0,throttle:true,exitWindow:0,slide:0,driftRelease:0,driftQualified:false,chain:0,velocitySlip:0,
+      boostPulse:0,boostAge:0,throttle:true,exitWindow:0,slide:0,driftRelease:0,driftBlend:0,driftQualified:false,chain:0,driftChargeTime:0,velocitySlip:0,
       wheelRadius:gridWheelRadii[id%gridWheelRadii.length],wheelPhase:0,
       brake:0,hurt:0,scrapeSide:0,scrape:0,
       impact:0,impactSerial:0,impactCooldown:0,impactSide:0,impactForward:0,crashTimer:0,crashYaw:0,crashes:0,
@@ -154,8 +173,11 @@
     }
     return limit;
   }
-  function canStartDrift(c) {
-    return c.speed>23 && !c.airborne && !c.hurt && !c.crashTimer && !c.slide && !c.done;
+  function canStartDrift(c,direction=0) {
+    const ready=c.speed>23 && !c.airborne && !c.hurt && !c.crashTimer && !c.done;
+    if(!ready)return false;
+    if(!c.slide)return true;
+    return direction===-c.slide && c.driftBlend<.20;
   }
   function jumpHeading(course,ramp,s,d,offset) {
     const left=ramp.side===-1?course.edge(s,-1)+2.4:-course.halfAt(s)+2.4;
@@ -164,11 +186,20 @@
     return Math.atan(ramp.slope(s)/ratio)+clamp((lane-d)*.083,-.28,.28);
   }
   function driftCharge(c,controlled,inside,dt) {
-    if (c.slide && Math.abs(c.velocitySlip)>.225 && !c.hurt && !c.route && inside) {
+    const slip=Math.abs(c.velocitySlip);
+    const eligible=c.slide && !c.hurt && !c.route && inside;
+    if (eligible && slip>DRIFT_SLIP_FULL) {
       c.chain += dt;
       if (c.chain>=.43) c.driftQualified=true;
-      if (c.chain>=.36) charge(c,dt*(controlled?.08:.04));
     } else c.chain=0;
+    if(eligible && slip>DRIFT_SLIP_MIN) {
+      c.driftChargeTime+=dt;
+      if (c.driftChargeTime>=DRIFT_CHARGE_START) {
+        const intensity=smooth((slip-DRIFT_SLIP_MIN)/(DRIFT_SLIP_FULL-DRIFT_SLIP_MIN));
+        const multiplier=BSR.mix(DRIFT_CHARGE_MIN_MULTIPLIER,1,intensity);
+        charge(c,dt*(controlled?DRIFT_CHARGE_CONTROLLED:DRIFT_CHARGE_ASSISTED)*multiplier);
+      }
+    } else c.driftChargeTime=0;
   }
   function cornerLoss(curve,technique,grip) {
     return (19.8-11.2*technique)*curve/grip;
@@ -194,7 +225,7 @@
     stopBoost(c);
     c.exitWindow = 0;
     c.driftQualified = false;
-    c.slide = c.chain = 0;
+    c.slide = c.chain = c.driftBlend = c.driftChargeTime = 0;
     if (c.airborne) c.stuntContact = true;
   }
   function velocity(c,frame) {
@@ -299,9 +330,68 @@
     const clear=smooth((s-start+185)/104)*smooth((end+185-s)/104);
     return BSR.mix(4.8,-6.6,clear);
   }
+  function vehiclePerformance(model) {
+    const score=carModel=>(carModel?.topSpeed??1)*.68+(carModel?.acceleration??1)*.32;
+    const catalog=BSR.carsCatalog||[];
+    const scores=catalog.map(score);
+    const minimum=scores.length?Math.min(...scores):score(model);
+    const maximum=scores.length?Math.max(...scores):score(model);
+    return clamp((score(model)-minimum)/(maximum-minimum||1),0,1);
+  }
+  function spacedPickups(candidates,targetCount,minimumGap,routeStart,routeEnd,loopLength=0) {
+    let best=[],bestVariance=Infinity;
+    const selected=[];
+    function evaluate() {
+      if(!selected.length)return;
+      const gaps=[];
+      if(loopLength){
+        for(let i=0;i<selected.length;i++){
+          const next=selected[(i+1)%selected.length][0]+(i===selected.length-1?loopLength:0);
+          gaps.push(next-selected[i][0]);
+        }
+      }else{
+        if(selected.length===1)gaps.push(routeEnd-routeStart);
+        else for(let i=1;i<selected.length;i++)gaps.push(selected[i][0]-selected[i-1][0]);
+      }
+      if(gaps.some(gap=>gap+1e-6<minimumGap))return;
+      const balancedGaps=loopLength?gaps:[selected[0][0]-routeStart,...gaps,routeEnd-selected[selected.length-1][0]];
+      const mean=balancedGaps.reduce((sum,gap)=>sum+gap,0)/balancedGaps.length;
+      const variance=balancedGaps.reduce((sum,gap)=>sum+(gap-mean)**2,0);
+      if(selected.length>best.length || selected.length===best.length&&variance<bestVariance){
+        best=selected.map(pickup=>pickup.slice());
+        bestVariance=variance;
+      }
+    }
+    function search(index){
+      if(selected.length>targetCount||selected.length+candidates.length-index<best.length)return;
+      if(index===candidates.length){evaluate();return;}
+      search(index+1);
+      selected.push(candidates[index]);
+      search(index+1);
+      selected.pop();
+    }
+    search(0);
+    return best.length?best:[candidates[0].slice()];
+  }
+  function nitroPickupLayout(course,performance) {
+    const authored=course.nitroPickups;
+    if(!authored?.length)return [];
+    const density=BSR.mix(.84,.62,performance);
+    // Keep collectibles on authored lines, with an extra slow-car opportunity on Mamaia's short lap.
+    const minimumGap=BSR.mix(course.id==='mamaia'?500:540,850,performance);
+    if(course.lapLength){
+      const laps=course.laps||1;
+      const firstLap=authored.filter(([station])=>station>=0&&station<course.lapLength);
+      const targetPerLap=Math.max(1,Math.floor(Math.round(authored.length*density)/laps));
+      const pattern=spacedPickups(firstLap,targetPerLap,minimumGap,0,course.lapLength,course.lapLength);
+      return Array.from({length:laps},(_,lap)=>pattern.map(([station,lane])=>[station+lap*course.lapLength,lane])).flat();
+    }
+    const targetCount=Math.max(1,Math.round(authored.length*density));
+    return spacedPickups(authored,targetCount,minimumGap,course.START,course.FINISH);
+  }
   class Race {
     constructor(event = events[0],{model=BSR.carsCatalog?.[0],color='#137ab8'} = {}) {
-      this.event = event;
+      event=events.find(item=>item.id===event.id) || event;
       this.course = event.surfaceTrack==='mamaia' ? BSR.makeMamaiaCourse(event.laps)
         : event.surfaceTrack ? BSR.makeCoastCourse(event.surfaceTrack,event.laps,event.reverse)
         : event.reverse ? reverseTrack : track;
@@ -318,25 +408,30 @@
       })];
       this.player = this.cars[0];
       this.player.model = model;
+      this.carPerformance=vehiclePerformance(model);
+      this.nitroPickups=nitroPickupLayout(this.course,this.carPerformance);
       this.player.wheelRadius = (model?.id==='logan-2005' ? BSR.loganSpec.wheelRadius : wheelRadii[model?.id]) ??
         this.player.wheelRadius;
       this.handling = Object.fromEntries(Object.entries(standardHandling).map(([key,fallback])=>
-        [key,Number.isFinite(model?.[key]) ? clamp(model[key],.82,1.15) : fallback]));
+        [key,Number.isFinite(model?.[key]) ? clamp(model[key],.82,1.35) : fallback]));
       // Set the field's response to the selected car at the grid. Race position
       // and the size of the gap do not change these multipliers during the run.
       const {topSpeed,acceleration,grip}=this.handling;
       const profile=RIVAL_PROFILES[event.difficulty] || RIVAL_PROFILES.opening;
-      const paceAdjustment=clamp((topSpeed-1)*.30+(acceleration-1)*.06,-.029,.017);
+      const paceAdjustment=clamp((topSpeed-1)*.56+(acceleration-1)*.12,-.025,.08);
       this.difficulty={...profile,pace:profile.pace+paceAdjustment,
-        acceleration:profile.acceleration*clamp(1+(acceleration-1)*.18,.98,1.018),
-        corner:profile.corner+(grip-1)*.14};
+        acceleration:profile.acceleration*clamp(1+(acceleration-1)*.21,.99,1.055),
+        corner:profile.corner+(grip-1)*.22};
+      const circuitGripCorrection=this.course.id==='mamaia' ? .10+.15*this.carPerformance : 0;
+      this.rivalCircuitGrip=BSR.mix(.97,grip,circuitGripCorrection);
+      this.event=eventForCar(event,model);
       this.wet = event.weather==='storm';
       this.time = 0;
       this.order = [];
       this.result = null;
       this.nextCut = event.elimination ? (event.firstCut ?? event.cutInterval ?? GRACE) : Infinity;
       this.lastCut = null;
-      this.collected = new Uint8Array(this.course.nitroPickups.length);
+      this.collected = new Uint8Array(this.nitroPickups.length);
       this.brokenProps = new Uint8Array(this.course.destructibles?.length ?? 0);
       this.gateRanks=event.points ? new Uint8Array(this.course.checkpoints.length) : null;
       if(event.points)for(const car of this.cars)car.points=0;
@@ -483,7 +578,7 @@
       }
     }
     collectNitro() {
-      const {nitroPickups}=this.course;
+      const {nitroPickups}=this;
       for (let i=0;i<nitroPickups.length;i++) {
         if (this.collected[i]) continue;
         const [s,d] = nitroPickups[i];
@@ -557,16 +652,18 @@
         if (steer > .15 && c.d > 4.5) c.rampIntent = true;
         else if (c.d < 3.6) c.rampIntent = false;
       }
-      if (input.drift && input.drift === Math.sign(steer) && canStartDrift(c)) {
+      const driftRequest=input.drift && input.drift===Math.sign(steer);
+      if (driftRequest && canStartDrift(c,input.drift)) {
         c.driftQualified = false;
+        c.chain = c.driftChargeTime = 0;
         c.slide = input.drift;
         c.driftRelease = DRIFT_RELEASE;
       }
       const steeringWithSlide = steer*c.slide;
       if (c.slide) {
         if (steeringWithSlide > .16) c.driftRelease = DRIFT_RELEASE;
-        else c.driftRelease -= dt*(steeringWithSlide < -.15 ? 1.65 : 1);
-        if (c.airborne || c.hurt > 0 || c.speed < 20 || c.driftRelease <= 0) {
+        else c.driftRelease -= dt*(steeringWithSlide < -.15 ? 1.2 : .62);
+        if (c.airborne || c.hurt > 0 || c.speed < 20 || (c.driftRelease <= 0 && c.driftBlend < .025)) {
           if (c.driftQualified && !c.hurt && !c.airborne) c.exitWindow = .92;
           c.slide = 0;
         }
@@ -578,15 +675,18 @@
       c.engineLoad=c.throttle ? 1 : 0;
       const stepIn = Math.abs(steer)>Math.abs(c.steer) && steer*c.steer>=0;
       const rate=stepIn ? BSR.mix(4.0,2.95,smooth((c.speed-26)/55)) : 5.6;
-      c.steer=approach(c.steer,steer,rate*dt);
+      const driftTarget=c.slide ? smooth(c.driftRelease/DRIFT_RELEASE) : 0;
+      c.driftBlend=approach(c.driftBlend,driftTarget,dt*4.5);
+      c.steer=approach(c.steer,steer,rate*(c.slide ? .78 : 1)*dt);
       if (c.airborne) { this.fly(c,dt); return; }
       const ahead = at(c.s + c.speed*.39).k;
       const curve = clamp(Math.max(Math.abs(k),Math.abs(ahead)) * 91,0,1);
       const controlled = !!(c.slide && c.slide === Math.sign(k) && !c.hurt);
+      const slideLoad=c.driftBlend;
       const verge = (c.d<edge(c.s,-1)+.15 || c.d>edge(c.s,1)-.15) && !c.route;
       const line = Math.max(0,-Math.sign(k)*c.d-2) * curve;
       const boost = c.boostThrust;
-      const top = TOP_SPEED*topSpeed - cornerLoss(curve,Number(controlled),grip*wetGrip) - line*.62 -
+      const top = TOP_SPEED*topSpeed - cornerLoss(curve,Number(controlled)*slideLoad,grip*wetGrip) - line*.62 -
         (verge ? 10 : 0) - surface.speedLoss + (boost+c.boostRunoff)*BOOST_SPEED;
       const targetSpeed = Math.min(top,this.course.curvatureAt ? circuitSpeed(this.course,c,grip*wetGrip) : Infinity)*
         (1-.64*recovery);
@@ -596,11 +696,12 @@
       c.brake = c.throttle ? clamp(-desiredAcceleration/17.5,0,1) : 0;
       c.engineLoad=c.throttle ? clamp(.34+.36*(c.speed/(TOP_SPEED*topSpeed))**2+
         Math.max(0,desiredAcceleration)*.048-c.brake*.60,0,1) : 0;
-      c.speed = Math.max(0,c.speed+(desiredAcceleration-(c.slide ? 1.35 : Math.abs(c.steer)*1.18))*dt);
+      const steeringDrag=Math.abs(c.steer)*1.18;
+      const driveDrag=BSR.mix(steeringDrag,1.35,slideLoad);
+      c.speed = Math.max(0,c.speed+(desiredAcceleration-driveDrag)*dt);
       const response = smooth(c.speed/22) * (.93-.34*smooth((c.speed-42)/48)) * grip * wetGrip;
       const steering = c.steer*(.59+.41*Math.abs(c.steer));
-      const slideLoad=c.slide ? smooth(c.driftRelease/DRIFT_RELEASE) : 0;
-      const turn = steering * response * (1+.12*slideLoad) * (surface===OFF_ROAD ? .88 : 1) * (1-.70*recovery) * dt;
+      const turn = steering * response * (1+.06*slideLoad) * (surface===OFF_ROAD ? .88 : 1) * (1-.70*recovery) * dt;
       // The chassis can point into a slide while travelling on a different heading.
       let travel = clamp(c.slip-c.velocitySlip+turn,-1.47,1.47);
       if (c.jumpLine!==null) {
@@ -614,7 +715,7 @@
       }
       let slipTarget = c.steer*.035;
       if (c.slide) {
-        slipTarget = c.slide*clamp((.20+c.steer*c.slide*.22)*drift,.05,.45)*slideLoad;
+        slipTarget = c.slide*clamp((.18+c.steer*c.slide*.09)*drift,.05,.34)*slideLoad;
       }
       if (recovery) slipTarget = c.crashYaw*recovery;
       if (c.gravel) slipTarget += c.steer*.055;
@@ -768,7 +869,8 @@
         // On a clean landing, the loaded front tires redirect some momentum in the steered direction.
         const grip = clean ? clamp((c.slip-direction+c.steer*.16)*.82,-.24,.24) : 0;
         c.velocitySlip = c.slip-direction-grip;
-        if (!c.id && c.airTime > .30) charge(c,Math.min(c.airTime*.05,.06)+(rolled ? .10 : clean ? .05 : 0));
+        if (!c.id && c.airTime > .30) charge(c,Math.min(c.airTime*AIRTIME_CHARGE_RATE,AIRTIME_CHARGE_MAX)+
+          (rolled ? BARREL_ROLL_CHARGE : clean ? CLEAN_LANDING_CHARGE : 0));
       }
       if (contact(c.s,c.d,c.slip,c.altitude)) this.move(c,0,0,dt);
     }
@@ -911,10 +1013,10 @@
       }
       if (c.passLane !== null) target = clamp(c.passLane,-limit,rightLimit);
       else if(!leader && c.nitro<.62 && c.s>155){
-        const pickup=this.course.nitroPickups.findIndex(([s,d],i)=>
+        const pickup=this.nitroPickups.findIndex(([s,d],i)=>
           !this.collected[i] && s>c.s && s<c.s+85 && d> -limit && d<rightLimit && Math.abs(d-target)<5.4);
         if(pickup>=0){
-          const [station,lane]=this.course.nitroPickups[pickup];
+          const [station,lane]=this.nitroPickups[pickup];
           if(laneClear(lane,null,station-c.s+8,12))
             target=BSR.mix(target,lane,smooth((85-station+c.s)/38));
         }
@@ -969,11 +1071,11 @@
       updateBoost(c,toggle,dt);
       c.boostRunoff=Math.max(0,c.boostRunoff-.28*dt);
       const line=Math.max(0,-Math.sign(k)*c.d-2)*severity;
-      const surfacePace=this.course.id==='mamaia'?.953:this.event.surfaceTrack ? .978 : 1;
-      const pace=clamp(profile.pace+spec.pace,.925,1.036)*surfacePace;
+      const surfacePace=1;
+      const pace=clamp(profile.pace+spec.pace,.925,1.14)*surfacePace;
       let goal = TOP_SPEED*pace-cornerLoss(severity,controlled ? technique : technique*.50,wetGrip)-line*.62-
         surface.speedLoss+(c.boostThrust+c.boostRunoff)*BOOST_SPEED;
-      if(this.course.curvatureAt)goal=Math.min(goal,circuitSpeed(this.course,c,wetGrip*.97));
+      if(this.course.curvatureAt)goal=Math.min(goal,circuitSpeed(this.course,c,wetGrip*this.rivalCircuitGrip));
       if (leader) {
         const xGap=Math.abs(leader.d-c.d);
         const stationGap=leaderGap;
@@ -1058,5 +1160,5 @@
       }
     }
   }
-  Object.assign(BSR,{ Race,FIXED,TOP_SPEED,events,starsFor,canStartDrift });
+  Object.assign(BSR,{ Race,FIXED,TOP_SPEED,DRIFT_CHARGE_START,events,starsFor,canStartDrift,eventForCar });
 })();

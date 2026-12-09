@@ -24,11 +24,16 @@ try {
 
     $dist = Join-Path $repo 'dist\tizen'
     [IO.Directory]::CreateDirectory($dist) | Out-Null
-    $target = Join-Path $dist "BlackSeaRush-v$version.wgt"
-    Copy-Item -LiteralPath $archive -Destination $target -Force
-    $hash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()
-    Set-Content -LiteralPath "$target.sha256" -Encoding ASCII -Value "$hash  $(Split-Path -Leaf $target)"
-    Write-Output "Widget for Apps2Samsung signing: $target"
+    $widgetTarget = Join-Path $dist "BlackSeaRush-v$version.wgt"
+    $zipTarget = Join-Path $dist "BlackSeaRush-v$version.zip"
+    Copy-Item -LiteralPath $archive -Destination $widgetTarget -Force
+    Copy-Item -LiteralPath $archive -Destination $zipTarget -Force
+    foreach ($target in @($widgetTarget, $zipTarget)) {
+        $hash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()
+        Set-Content -LiteralPath "$target.sha256" -Encoding ASCII -Value "$hash  $(Split-Path -Leaf $target)"
+    }
+    Write-Output "Widget for Apps2Samsung signing: $widgetTarget"
+    Write-Output "Offline browser package: $zipTarget"
 } finally {
     if (Test-Path -LiteralPath $stage -PathType Container) {
         $resolvedStage = (Resolve-Path -LiteralPath $stage).Path

@@ -449,7 +449,7 @@
       }
     }
     drawWind(renderer,camera,speed,nitro,windy=false) {
-      const airflow=smooth((speed-12)/63);
+      const airflow=smooth((speed-8)/55);
       if(airflow<=0)return;
       const surge=smooth(nitro);
       const reduced=renderer.effectsQuality===false;
@@ -459,21 +459,22 @@
       for(let i=0;i<WIND_COUNT;i++){
         // Reduced keeps every other pair so both sides stay balanced.
         if(reduced && i%4>=2)continue;
-        const weight=i<WIND_BASE ? 1 : Math.max(surge,windy?.37:0);
+        const weight=i<WIND_BASE ? 1 : Math.max(surge,windy?.45:0);
         if(weight<=0)continue;
         const {side,radius,height,spacing,phase,width}=windStreams[i];
         const progress=camera.s/spacing+phase;
         const age=progress-Math.floor(progress);
         const fade=smooth(age/.19)*smooth((1-age)/.23);
         const head=.55+.65*age;
-        const tail=Math.max(.54/radius,head-(.055+.114*airflow+.14*surge+(windy?.038:0)));
+        const tail=Math.max(.54/radius,head-(.060+.150*airflow+.235*surge+(windy?.045:0)));
         if(tail>=head)continue;
-        const opacity=airflow*weight*fade*(.30+.24*surge);
+        const opacity=airflow*weight*fade*(.36+.32*surge+(windy?.07:0));
         const x=side*radius, y=height;
         const headX=x*head, headY=horizon+y*head;
         const tailX=x*tail, tailY=horizon+y*tail;
         // Two triangles share the brighter spine and fade towards their sides and tail.
-        const acrossX=-y*width*.56, acrossY=x*width;
+        const streakWidth=width*(.72+.58*airflow+.65*surge);
+        const acrossX=-y*streakWidth*.56, acrossY=x*streakWidth;
         used=writeVertex(data,used,tailX,tailY,0,WIND_COLOR,0);
         used=writeVertex(data,used,headX+acrossX,headY+acrossY,0,WIND_COLOR,0);
         used=writeVertex(data,used,headX,headY,0,WIND_COLOR,opacity);
@@ -564,7 +565,8 @@
     }
     draw(renderer,camera,cars,time,race) {
       this.used=this.smokeUsed=0;
-      const {at,nitroPickups}=race.course||track;
+      const course=race?.course||track, {at}=course;
+      const nitroPickups=race?.nitroPickups||course.nitroPickups;
       const station=camera.s;
       const quality=renderer.effectsQuality!==false;
       if(race?.collected) for(let i=0;i<nitroPickups.length;i++){

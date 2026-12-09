@@ -29,9 +29,9 @@
     }
     advance(now,eligible) {
       const held=this.held;
-      if (!held?.second || held.consumed || now-held.started<SECOND_HOLD) return 0;
+      if (!held?.second || held.consumed || now-held.started<SECOND_HOLD || !eligible) return 0;
       held.consumed=true;
-      return eligible ? held.direction : 0;
+      return held.direction;
     }
   }
   BSR.DriftInput=DriftInput;

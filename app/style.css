@@ -412,6 +412,8 @@ h2 { font-size: 2.8em; line-height: 1.04; letter-spacing: -.06em; margin: .14em 
 .garage-spec { position: absolute; bottom: 4%; right: 4.7%; width: 33em; }
 .garage-spec h3 { margin: .12em 0 0; font-size: 3em; line-height: .96; text-shadow: 0 .05em .13em #161321; }
 .garage-spec p { margin: .46em 0 .80em; color: var(--muted); font-size: .82em; }
+.garage-spec .garage-event-targets { margin: -.36em 0 .58em; color: var(--ice); font-size: .76em; font-weight: 800; }
+.garage-event-targets:empty { display: none; }
 .garage-stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: .5em; margin: 0; }
 .garage-stats div { padding: .44em .55em .47em; border-top: .13em solid var(--ice); background: #17293a; }
 .garage-stats dt { color: var(--muted); font-size: .63em; font-weight: 800; text-transform: uppercase; }

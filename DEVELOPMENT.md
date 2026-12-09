@@ -40,9 +40,9 @@ In repeated 14.3-second scripted Windows Chrome storm runs on a Radeon RX 7800 X
 
 ## Install with Apps2Samsung
 
-Open Apps2Samsung on the PC, select the Q80C, and choose **Install → Install a file… → BlackSeaRush-v0.9.3.wgt**. Apps2Samsung signs the local widget with a certificate for your TV during installation. If your PC already connects through the installed TV-Store relay, use the same TV entry. [Apps2Samsung FAQ](https://github.com/Apps2Samsung/Apps2Samsung/wiki/FAQ)
+Open Apps2Samsung on the PC, select the Q80C, and choose **Install → Install a file… → BlackSeaRush-v0.9.4.wgt**. Apps2Samsung signs the local widget with a certificate for your TV during installation. If your PC already connects through the installed TV-Store relay, use the same TV entry. [Apps2Samsung FAQ](https://github.com/Apps2Samsung/Apps2Samsung/wiki/FAQ)
 
-Run `.\tools\package-wgt.ps1` from the project directory to rebuild the unsigned widget and its SHA-256 checksum in `dist\tizen`.
+Run `.\tools\package-wgt.ps1` from the project directory to rebuild the offline ZIP, unsigned widget, and their SHA-256 checksums in `dist\tizen`. The filenames use the version in `app\config.xml`.
 
 ## Set up the Q80C for sideloading with Tizen Studio
 

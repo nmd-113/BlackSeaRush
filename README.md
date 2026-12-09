@@ -8,10 +8,10 @@ Black Sea Rush is an offline 3D arcade racer set on fictional roads along Romani
 
 ## Play
 
-- **Desktop browser:** Download `BlackSeaRush-v0.9.3.zip` from the release, extract it, and open `index.html` in a WebGL-enabled browser. The extracted game works offline and needs no installation.
-- **Samsung TV:** Download `BlackSeaRush-v0.9.3.wgt`. With Apps2Samsung on your PC and its TV connection set up, select your TV and choose **Install → Install a file…**. Select the downloaded widget. Apps2Samsung signs the package for your TV during installation. Black Sea Rush targets the Samsung Q80C and Tizen 7.0. [Apps2Samsung FAQ](https://github.com/Apps2Samsung/Apps2Samsung/wiki/FAQ)
+- **Desktop browser:** Download `BlackSeaRush-v0.9.4.zip` from the release, extract it, and open `index.html` in a WebGL-enabled browser. The extracted game works offline and needs no installation.
+- **Samsung TV:** Download `BlackSeaRush-v0.9.4.wgt`. With Apps2Samsung on your PC and its TV connection set up, select your TV and choose **Install → Install a file…**. Select the downloaded widget. Apps2Samsung signs the package for your TV during installation. Black Sea Rush targets the Samsung Q80C and Tizen 7.0. [Apps2Samsung FAQ](https://github.com/Apps2Samsung/Apps2Samsung/wiki/FAQ)
 
-Start with **Campaign** to unlock the next event by earning at least one star. Qualifying in all four events opens the next chapter. **Quick Race** gives immediate access to every track, event, and car and keeps its records separate. Progress, best times, paints, and settings are stored locally.
+Start with **Campaign** to unlock the next event by earning at least one star. Qualifying in all four events opens the next chapter and unlocks its car. **Quick Race** gives immediate access to every track, event, and car and keeps its records separate. Progress, best times, paints, and settings are stored locally.
 
 ## Tracks and cars
 
@@ -36,7 +36,7 @@ Choose from the **Tomis RS**, **Balkan Bullet**, **Harbour R**, and **Vesper R**
 | Toggle nitro | OK | Enter or Space | A |
 | Pause / back | Back | Escape or Backspace | B, or Start to pause |
 
-Auto-accelerate starts enabled. Drift, collect nitro bottles, or draft close behind a rival to build charge. Toggle nitro on to spend the charge, or toggle it off to save the rest.
+Auto-accelerate starts enabled. Drift, draft close behind a rival, land jumps cleanly, and collect nitro bottles to build charge. Barrel rolls earn an extra jump reward. Toggle nitro on to spend the charge, or toggle it off to save the rest.
 
 **Settings** includes render resolution, a 30 / 60 / 120 FPS cap, FXAA, motion blur, race effects, auto-accelerate, sounds, and music. **Performance Mode** reduces scene detail and costly effects. Actual frame rate depends on your device.
 
@@ -54,6 +54,14 @@ Auto-accelerate starts enabled. Drift, collect nitro bottles, or draft close beh
 
 ## Build from source
 
-Run `node tools/build.cjs` from the repository root with Node.js 18 or later. Open `dist/tizen/BlackSeaRush/index.html` to play the build. On Windows, run `./tools/package-wgt.ps1` in PowerShell to build the unsigned `.wgt` and its SHA-256 checksum.
+Run `node tools/build.cjs` from the repository root with Node.js 18 or later. Open `dist/tizen/BlackSeaRush/index.html` to play the build. On Windows, run `./tools/package-wgt.ps1` in PowerShell to build the versioned offline `.zip`, unsigned `.wgt`, and SHA-256 checksums in `dist/tizen`.
+
+## Release notes
+
+### v0.9.4
+
+- Rebalanced car progression, campaign opponents, and traffic while keeping events challenging across car choices.
+- Refined drift control and nitro rewards, and tuned car-aware nitro pickup placement.
+- Added more expressive action camera, motion blur, and wind effects, with stronger effects under nitro.
 
 [Development and TV signing guide](DEVELOPMENT.md) · [Asset and soundtrack credits](ASSET-CREDITS.md) · [Mamaia design notes](MAMAIA-CIRCUIT.md) · [Tuzla and Mangalia design notes](COAST-CHAPTERS.md)
