@@ -4,12 +4,59 @@
   const { track } = BSR;
   const blocks = [];
   const buildings=new Set(['hotel','pavilion','marina','tidehouse','city','dock']);
+  const roadsideDecor=new Set([...buildings,'planter','tree','outcrop','container','tank','tower','serviceTruck']);
+
+  const clearsRoadFootprint=BSR.roadClearanceCheck(track,{
+    start:track.START,end:track.END,extraWidth:2.2,segmentLength:6.2,cellSize:64
+  });
+  function clearsRoad(obj) {
+    const p=track.at(obj.s,obj.d), extra=buildings.has(obj.type)?3:0;
+    const treeRadius=obj.type==='tree'?3.1*obj.scale:0;
+    const planterRadius=obj.type==='planter'?3.1*(.88+obj.style*.12):0;
+    return clearsRoadFootprint(p,
+      Math.max(obj.w+extra,treeRadius*2,planterRadius*2),
+      Math.max(obj.l+extra,treeRadius*2,planterRadius*2),p.h+(obj.angle||0));
+  }
+
+  // Match the terrain surface used by the scene. The foundation extends down
+  // to the lowest sampled corner while the occupied floors stay above grade.
+  function terrainHeight(s,d,side,from,to,zone) {
+    const relief=.40+.26*Math.sin(s*.022+side)+.17*Math.sin(s*.008+d*.105)+.13*Math.sin(s*.041-d*.162);
+    return relief*(zone==='coast'?21:13)*BSR.clamp((Math.abs(d)-from)/(to-from),0,1)**1.17-.10;
+  }
+  function groundY(s,d) {
+    const coast=s<track.PORT, side=d<0?-1:1, from=coast?63:side<0?71:92;
+    const p=track.at(s,d);
+    const to=coast||side<0?157:166;
+    const level=coast&&side<0?-.065:Math.abs(d)>from?terrainHeight(s,d,side,from,to,coast?'coast':'inland'):-.10;
+    return p.y+level;
+  }
+  BSR.terrainHeight=terrainHeight;
   function place(type,s,d,w,l,h,style = 0,extra = {}) {
     const obj={type,s,d,w,l,h,style,...extra};
+    if(roadsideDecor.has(type)) {
+      if(!clearsRoad(obj)) {
+        const original=d, side=d<0?-1:1;
+        let found=false;
+        for(let distance=1.5;distance<=90;distance+=1.5) {
+          obj.d=original+side*distance;
+          // Keep the seafront promenade on land unless it has a waterfront site.
+          if(s<track.PORT&&obj.d< -25&&!buildings.has(type)) break;
+          if(clearsRoad(obj)) { found=true; break; }
+        }
+        if(!found) return;
+      }
+      const base=track.at(obj.s,obj.d);
+      obj.lift=groundY(obj.s,obj.d)-base.y+(type==='tree'?-.11:0);
+    }
     if(buildings.has(type)){
-      const base=track.at(s,d), halfRun=l*.5/(1-base.k*d);
-      // The plinth takes up the slope while the doors and shopfronts stay above grade.
-      obj.lift=Math.max(0,track.at(s-halfRun,d).y-base.y-.18,track.at(s+halfRun,d).y-base.y-.18);
+      const base=track.at(obj.s,obj.d), halfRun=l*.5/Math.max(.5,1-base.k*obj.d);
+      const grades=[];
+      for(const ds of [-halfRun,0,halfRun]) for(const dd of [-w*.5,0,w*.5])
+        grades.push(groundY(obj.s+ds,obj.d+dd));
+      const high=Math.max(...grades), low=Math.min(...grades);
+      obj.lift=high-base.y+.025;
+      obj.foundationDepth=Math.max(type==='dock'?3.15:2.36,high-low+.3);
     }
     blocks.push(obj);
   }
@@ -126,7 +173,7 @@
     place('promenadeLamp',s,-21.6,.72,.44,3.87,0,{lift:-.10});
   }
 
-  // The climb out of the freight yard leads through dry rock cuts and pine groves.
+  // The climb out of the freight yard leads through dry rock cuts and broadleaf groves.
   for (const [start,end,side] of [[4432,4715,1],[4860,5160,-1],[5242,5460,1],
     [5575,5760,-1],[5830,6148,1],[6210,6470,-1],[6515,6810,1],[6907,7140,-1],
     [7275,7500,1],[7525,7740,-1],[7800,8070,1],[8130,8405,-1]]) {

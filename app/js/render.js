@@ -166,7 +166,7 @@
   `;
   const worldFS = `
     precision mediump float;
-    uniform sampler2D uAtlas,uRoad,uSky,uGravel;
+    uniform sampler2D uAtlas,uRoad,uSky,uGravel,uTerrain;
     uniform vec3 uSun;
     uniform vec4 uLamp;
     uniform float uEyeHeight,uNight,uWeather,uDrawRange;
@@ -197,6 +197,7 @@
       if(distanceXZ>=fogEnd)discard;
       #endif
       bool water=vKind>.5 && vKind<1.5;
+      bool emissive=vKind>6.5 && vKind<8.5;
       vec3 surface=vec3(0.0), color;
       if(water){
         float shore=clamp((1.0-vColor.r)*2.65,0.0,1.0);
@@ -220,7 +221,21 @@
           color=mix(color,vec3(.65,.73,.68),foam*.39);
         #endif
       }else{
-        if(vKind>6.5)surface=vColor;
+        if(vKind>10.5){
+          float soil=texture2D(uGravel,vGround*4.0).r;
+          surface=vColor*(.74+.46*soil);
+        }else if(vKind>9.5){
+          float sand=texture2D(uTerrain,vGround*4.0).g;
+          surface=vColor*(.78+.38*sand);
+        }else if(vKind>8.5){
+          vec3 vegetation=texture2D(uTerrain,vGround*3.0).rgb;
+          #ifndef PERFORMANCE_MODE
+          vegetation.b=texture2D(uTerrain,vGround).b;
+          #endif
+          vec3 grassTint=mix(vec3(.88,.96,.78),vec3(1.08,1.04,.94),vegetation.b);
+          float bladeDetail=(vegetation.r-.5)*(1.0-smoothstep(28.0,128.0,distanceXZ));
+          surface=vColor*grassTint*(.98+.45*bladeDetail);
+        }else if(emissive)surface=vColor;
         else if(vKind>5.5)surface=vColor*(.57+.56*texture2D(uGravel,vGround).r);
         else if(vKind>4.5)surface=mix(texture2D(uRoad,vGround*4.0).rgb,
           texture2D(uGravel,vGround*3.0).rgb,vUV.x)*vColor;
@@ -248,8 +263,8 @@
           float light=smoothstep(0.0,.11,ahead)*(1.0-smoothstep(.25,3.8,ahead))*
             (1.0-smoothstep(spread*.36,spread,across));
           color+=surface*vec3(1.12,1.05,.89)*light;
-          if(vKind>2.5&&vKind<6.5)color+=surface*vec3(1.01,.70,.34)*vUV.y;
-          if(vKind>6.5)color=vKind>7.5?surface*.93:vec3(1.0,.83,.49);
+          if(vKind>2.5&&!emissive)color+=surface*vec3(1.01,.70,.34)*vUV.y;
+          if(emissive)color=vKind>7.5?surface*.93:vec3(1.0,.83,.49);
         }
         if(vKind>1.5&&vKind<2.5)color+=surface*.48;
       }
@@ -276,7 +291,7 @@
           float gloss=(.11+puddle*.28)*grazing*grazing*grazing;
           color=mix(color*(.82-.14*puddle),reflected,gloss);
         }else if(paint)color*=1.11;
-        else if(vKind>6.5)color=vKind>7.5?surface*.82:vec3(.73,.65,.49);
+        else if(emissive)color=vKind>7.5?surface*.82:vec3(.73,.65,.49);
       }
       float fog=uWeather>1.5?smoothstep(54.0,fogEnd,distanceXZ):
         smoothstep(min(108.0,uDrawRange*.45),uDrawRange,distanceXZ);
@@ -552,25 +567,34 @@
     return [left,bottom,right,top];
   }
   function program(gl,vs,fs,attributes,uniforms) {
-    const compile=(type,source)=>{
-      const shader=gl.createShader(type);
+    let vertex, fragment, p, linked=false;
+    const compile=(source,shader)=>{
+      if(!shader)throw Error('Could not allocate WebGL shader.');
       gl.shaderSource(shader,source);
       gl.compileShader(shader);
       if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
-      return shader;
     };
-    const vertex=compile(gl.VERTEX_SHADER,vs), fragment=compile(gl.FRAGMENT_SHADER,fs);
-    const p=gl.createProgram();
-    gl.attachShader(p,vertex);
-    gl.attachShader(p,fragment);
-    attributes.forEach((name,index)=>gl.bindAttribLocation(p,index,'a'+name));
-    gl.linkProgram(p);
-    if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
-    gl.deleteShader(vertex);
-    gl.deleteShader(fragment);
-    const result={p,attributes};
-    for(const name of uniforms)result[name]=gl.getUniformLocation(p,'u'+name);
-    return result;
+    try {
+      vertex=gl.createShader(gl.VERTEX_SHADER);
+      compile(vs,vertex);
+      fragment=gl.createShader(gl.FRAGMENT_SHADER);
+      compile(fs,fragment);
+      p=gl.createProgram();
+      if(!p)throw Error('Could not allocate WebGL program.');
+      gl.attachShader(p,vertex);
+      gl.attachShader(p,fragment);
+      attributes.forEach((name,index)=>gl.bindAttribLocation(p,index,'a'+name));
+      gl.linkProgram(p);
+      if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+      const result={p,attributes};
+      for(const name of uniforms)result[name]=gl.getUniformLocation(p,'u'+name);
+      linked=true;
+      return result;
+    } finally {
+      if(vertex)gl.deleteShader(vertex);
+      if(fragment)gl.deleteShader(fragment);
+      if(p&&!linked)gl.deleteProgram(p);
+    }
   }
   function makeTarget(gl,width,height) {
     const color=gl.createTexture(), depth=gl.createRenderbuffer(), framebuffer=gl.createFramebuffer();
@@ -628,18 +652,18 @@
     if(mipmaps)gl.generateMipmap(gl.TEXTURE_2D);
     return map;
   }
-  function surfaceTile(gravel) {
+  function surfaceTile(gravel,terrain=false) {
     const canvas=document.createElement('canvas'), size=256;
     canvas.width=canvas.height=size;
     const context=canvas.getContext('2d'), pixels=context.createImageData(size,size);
-    let seed=gravel?375912:193726;
+    let seed=terrain?488617:gravel?375912:193726;
     function random() {
       seed=(Math.imul(seed,1664525)+1013904223)>>>0;
       return seed/4294967296;
     }
     // Periodic grids keep the texture and its filtered mip levels continuous at tile edges.
     const grid = n => Float32Array.from({length:n*n},()=>random()-.5);
-    const broad=grid(5), fine=grid(23);
+    const broad=grid(5), fine=grid(23), grass=terrain?grid(11):null;
     function noise(values,n,x,y) {
       const u=x*n/size, v=y*n/size;
       const i=Math.floor(u), j=Math.floor(v), ii=(i+1)%n, jj=(j+1)%n;
@@ -649,14 +673,39 @@
     const [red,green,blue]=gravel?[135,114,87]:[88,88,87];
     for(let i=0;i<size*size;i++){
       const x=i%size, y=Math.floor(i/size), grit=random();
+      const p=i*4;
+      if(terrain){
+        const patches=noise(broad,5,x,y), grains=noise(fine,23,x,y);
+        const tufts=noise(grass,11,x,y);
+        // Two independent repeating materials share one texture. The third
+        // channel varies the grass color across larger patches.
+        const ripple=Math.sin(2*Math.PI*(9*y+3*x)/size+tufts*3.1+patches*2.7);
+        pixels.data[p]=127+tufts*140+grains*72+(grit-.5)*53;
+        pixels.data[p+1]=130+patches*42+grains*33+ripple*14+(grit-.5)*52;
+        pixels.data[p+2]=128+patches*189+tufts*52;
+        pixels.data[p+3]=255;
+        continue;
+      }
       const weathering=noise(broad,5,x,y)*(gravel?16:9)+noise(fine,23,x,y)*(gravel?29:13);
       const fleck=gravel?(grit<.06?-24:grit>.96?21:0):(grit<.025?-12:grit>.98?9:0);
       const tone=weathering+(grit-.5)*(gravel?39:21)+fleck;
-      const p=i*4;
       pixels.data[p]=red+tone;
       pixels.data[p+1]=green+tone;
       pixels.data[p+2]=blue+tone;
       pixels.data[p+3]=255;
+    }
+    if(terrain){
+      // Short clusters break up the grass at road level. Wrap strokes before
+      // building mipmaps so there is no seam where the tile repeats.
+      for(let i=0;i<2300;i++){
+        const x=Math.floor(random()*size), y=Math.floor(random()*size);
+        const length=2+Math.floor(random()*5), bend=random()*1.8-1;
+        const contrast=random()>.36?51:-47;
+        for(let j=0;j<length;j++){
+          const bladeX=(x+Math.round(bend*j)+size)%size, bladeY=(y+j)%size;
+          pixels.data[(bladeY*size+bladeX)*4]+=contrast*(1-j/length*.68);
+        }
+      }
     }
     context.putImageData(pixels,0,0);
     return canvas;
@@ -746,7 +795,7 @@
       this.gl=canvas.getContext('webgl',{alpha:false,antialias:false,depth:true,stencil:false,preserveDrawingBuffer:false});
       if(!this.gl)throw Object.assign(new Error('This browser could not start WebGL.'),{code:'WEBGL_UNAVAILABLE'});
       const gl=this.gl;
-      this.eye=null; this.fov=1; this.debug=false;
+      this.eye=null; this.fov=1; this.weatherTime=0; this.debug=false;
       this.antialias=false;
       this.motionBlur=false;
       this.target=null;
@@ -758,36 +807,51 @@
       this.visibilityPlanes=new Float32Array(16);
       const fastShader='#define PERFORMANCE_MODE\n';
       const skyUniforms=['Right','Up','Look','Sun','Size','Sky','Night','Weather','Haze'];
-      this.sky=program(gl,skyVS,skyFS,['Position'],skyUniforms);
-      this.fastSky=program(gl,skyVS,fastShader+skyFS,['Position'],skyUniforms);
-      this.studio=program(gl,skyVS,studioFS,['Position'],[]);
-      this.mirror=program(gl,skyVS,mirrorFS,['Position'],['Scene','Texel','Reduced']);
-      this.setPerformance(performanceMode);
       const worldAttributes=['Position','Normal','Color','UV','Kind'];
-      const worldUniforms=['Matrix','Eye','Sun','Atlas','Road','Sky','Gravel','EyeHeight','Night','Weather','Lamp','DrawRange',
+      const worldUniforms=['Matrix','Eye','Sun','Atlas','Road','Sky','Gravel','Terrain','EyeHeight','Night','Weather','Lamp','DrawRange',
         'WaterPhase','WaveTime','GroundOrigin','PuddleOrigin','Haze'];
-      this.world=program(gl,worldVS,worldFS,worldAttributes,worldUniforms);
-      this.fastWorld=program(gl,fastShader+worldVS,fastShader+worldFS,worldAttributes,worldUniforms);
       const carAttributes=['Position','Normal','Color','Kind','Axle'];
       const carUniforms=['Matrix','Model','Eye','Sun','Sky','Paint','Brake','Livery','Wheel','Night','Visibility','Weather','Haze'];
-      this.car=program(gl,carVS,carFS,carAttributes,carUniforms);
-      this.fastCar=program(gl,carVS,fastShader+carFS,carAttributes,carUniforms);
-      this.simple=program(gl,simpleVS,simpleFS,['Position','Color'],['Matrix']);
       const postUniforms=['Scene','Texel','Focus','Vehicle','AA','Blur'];
-      this.post=program(gl,skyVS,postFS,['Position'],postUniforms);
-      this.fastPost=program(gl,skyVS,fastShader+postFS,['Position'],postUniforms);
+      const linked=[];
+      const createProgram=(...args)=>{
+        const shader=program(gl,...args);
+        linked.push(shader.p);
+        return shader;
+      };
+      let smoke;
+      try {
+        this.sky=createProgram(skyVS,skyFS,['Position'],skyUniforms);
+        this.fastSky=createProgram(skyVS,fastShader+skyFS,['Position'],skyUniforms);
+        this.studio=createProgram(skyVS,studioFS,['Position'],[]);
+        this.mirror=createProgram(skyVS,mirrorFS,['Position'],['Scene','Texel','Reduced']);
+        this.world=createProgram(worldVS,worldFS,worldAttributes,worldUniforms);
+        this.fastWorld=createProgram(fastShader+worldVS,fastShader+worldFS,worldAttributes,worldUniforms);
+        this.car=createProgram(carVS,carFS,carAttributes,carUniforms);
+        this.fastCar=createProgram(carVS,fastShader+carFS,carAttributes,carUniforms);
+        this.simple=createProgram(simpleVS,simpleFS,['Position','Color'],['Matrix']);
+        this.post=createProgram(skyVS,postFS,['Position'],postUniforms);
+        this.fastPost=createProgram(skyVS,fastShader+postFS,['Position'],postUniforms);
+        smoke=BSR.Effects?.createSmokeProgram(createProgram);
+      } catch(error) {
+        for(const handle of linked)gl.deleteProgram(handle);
+        throw error;
+      }
+      this.setPerformance(performanceMode);
       this.atlas=texture(gl,BSR.atlas(images),0);
       // The equirectangular longitude wraps within the fragment quad at its seam.
       this.skyMap=texture(gl,images.sky,1,{repeatX:true,mipmaps:false});
       this.sunnySkyMap=texture(gl,images.sunny,1,{repeatX:true,mipmaps:false});
       this.roadMap=texture(gl,surfaceTile(false),2,{repeatX:true,repeatY:true});
       this.gravelMap=texture(gl,surfaceTile(true),4,{repeatX:true,repeatY:true});
+      this.terrainMap=texture(gl,surfaceTile(false,true),5,{repeatX:true,repeatY:true});
       for(const world of [this.world,this.fastWorld]){
         gl.useProgram(world.p);
         gl.uniform1i(world.Atlas,0);
         gl.uniform1i(world.Sky,1);
         gl.uniform1i(world.Road,2);
         gl.uniform1i(world.Gravel,4);
+        gl.uniform1i(world.Terrain,5);
       }
       for(const sky of [this.sky,this.fastSky]){
         gl.useProgram(sky.p);
@@ -798,7 +862,7 @@
       this.skyScreen=this.upload(new Float32Array([-1,-1,3,-1,-1,3]),2);
       this.visibleChunks=[];
       this.chunks=this.uploadCourse(BSR.trackMeshes());
-      this.mamaiaChunks=this.uploadCourse(BSR.mamaiaMeshes());
+      this.mamaiaChunks=null;
       this.coastChunks=null;
       this.coastCourse=null;
       const coupe=raceCoupe();
@@ -811,7 +875,7 @@
       }
       this.shadow=this.upload(disc(),7);
       this.overlay=gl.createBuffer();
-      this.fx=BSR.Effects ? new BSR.Effects(gl) : null;
+      this.fx=smoke ? new BSR.Effects(gl,smoke) : null;
       this.count={calls:0,triangles:0};
       this.effectsQuality=true;
       this.visibleCars=[];
@@ -822,46 +886,59 @@
     }
     uploadCourse(meshes) {
       const chunks=[];
-      for (const {mesh,propIndex,reverseOnly=false,forwardOnly=false} of meshes) {
-        const data=new Float32Array(mesh.data);
-        const indices=new Uint16Array(mesh.indices.length+mesh.details.length);
-        indices.set(mesh.indices);
-        indices.set(mesh.details,mesh.indices.length);
-        const bounds=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
-        const detailBounds=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
-        for(let i=0;i<data.length;i+=12) {
-          const x=data[i],y=data[i+1],z=data[i+2];
-          bounds[0]=Math.min(bounds[0],x);
-          bounds[1]=Math.min(bounds[1],y);
-          bounds[2]=Math.min(bounds[2],z);
-          bounds[3]=Math.max(bounds[3],x);
-          bounds[4]=Math.max(bounds[4],y);
-          bounds[5]=Math.max(bounds[5],z);
+      try {
+        for (const {mesh,reverseOnly=false,forwardOnly=false} of meshes) {
+          const data=new Float32Array(mesh.data);
+          const indices=new Uint16Array(mesh.indices.length+mesh.details.length);
+          indices.set(mesh.indices);
+          indices.set(mesh.details,mesh.indices.length);
+          const bounds=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
+          const detailBounds=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
+          for(let i=0;i<data.length;i+=12) {
+            const x=data[i],y=data[i+1],z=data[i+2];
+            bounds[0]=Math.min(bounds[0],x);
+            bounds[1]=Math.min(bounds[1],y);
+            bounds[2]=Math.min(bounds[2],z);
+            bounds[3]=Math.max(bounds[3],x);
+            bounds[4]=Math.max(bounds[4],y);
+            bounds[5]=Math.max(bounds[5],z);
+          }
+          for(const vertex of mesh.details){
+            const x=data[vertex*12],z=data[vertex*12+2];
+            detailBounds[0]=Math.min(detailBounds[0],x);
+            detailBounds[2]=Math.min(detailBounds[2],z);
+            detailBounds[3]=Math.max(detailBounds[3],x);
+            detailBounds[5]=Math.max(detailBounds[5],z);
+          }
+          if(data.length/12>65536)throw new Error('Track mesh exceeds WebGL 1 index range.');
+          chunks.push({batch:this.upload(data,12,indices),bounds,detailBounds,baseCount:mesh.indices.length,
+            reverseOnly,forwardOnly,nearWorld:false,nearMirror:false});
         }
-        for(const vertex of mesh.details){
-          const x=data[vertex*12],z=data[vertex*12+2];
-          detailBounds[0]=Math.min(detailBounds[0],x);
-          detailBounds[2]=Math.min(detailBounds[2],z);
-          detailBounds[3]=Math.max(detailBounds[3],x);
-          detailBounds[5]=Math.max(detailBounds[5],z);
+        return chunks;
+      } catch(error) {
+        for(const {batch} of chunks){
+          this.gl.deleteBuffer(batch.b);
+          this.gl.deleteBuffer(batch.indexBuffer);
         }
-        if(data.length/12>65536)throw new Error('Track mesh exceeds WebGL 1 index range.');
-        chunks.push({batch:this.upload(data,12,indices),bounds,detailBounds,baseCount:mesh.indices.length,
-          propIndex,reverseOnly,forwardOnly,nearWorld:false,nearMirror:false});
+        throw error;
       }
-      return chunks;
     }
     courseChunks(course) {
-      if(course.id==='mamaia')return this.mamaiaChunks;
+      if(course.id==='mamaia'){
+        if(!this.mamaiaChunks)this.mamaiaChunks=this.uploadCourse(BSR.mamaiaMeshes());
+        return this.mamaiaChunks;
+      }
       const create=BSR.coastMeshes[course.id];
       if(!create)return this.chunks;
       if(this.coastCourse!==course.id){
-        const chunks=this.uploadCourse(create());
+        const meshes=create();
         for(const {batch} of this.coastChunks||[]){
           this.gl.deleteBuffer(batch.b);
           this.gl.deleteBuffer(batch.indexBuffer);
         }
-        this.coastChunks=chunks;
+        this.coastChunks=null;
+        this.coastCourse=null;
+        this.coastChunks=this.uploadCourse(meshes);
         this.coastCourse=course.id;
       }
       return this.coastChunks;
@@ -939,6 +1016,7 @@
       this.eye=null;
       this.fov=1;
       this.intro=1;
+      this.weatherTime=0;
       this.mirrorRace=null;
       if(this.fx)this.fx.reset();
     }
@@ -956,11 +1034,22 @@
     }
     use(t) {
       const gl=this.gl;
-      gl.useProgram(t.p);
-      for(let i=0;i<5;i++){
-        if(i<t.attributes.length)gl.enableVertexAttribArray(i);
-        else gl.disableVertexAttribArray(i);
+      if(this.activeProgram!==t.p){
+        gl.useProgram(t.p);
+        this.activeProgram=t.p;
       }
+      const count=t.attributes.length;
+      if(this.attributeCount===undefined){
+        for(let i=0;i<5;i++){
+          if(i<count)gl.enableVertexAttribArray(i);
+          else gl.disableVertexAttribArray(i);
+        }
+      }else if(count>this.attributeCount){
+        for(let i=this.attributeCount;i<count;i++)gl.enableVertexAttribArray(i);
+      }else if(count<this.attributeCount){
+        for(let i=count;i<this.attributeCount;i++)gl.disableVertexAttribArray(i);
+      }
+      this.attributeCount=count;
     }
     batch(b,layout,stride,primitive,first=0,count=b.count) {
       const gl=this.gl;
@@ -1179,7 +1268,7 @@
       const [x,,z]=eye, phaseX=x*.34, phaseZ=z*.34, period=2*Math.PI;
       gl.uniform3f(world.WaterPhase,(phaseX*.51+phaseZ*1.69)%period,
         (phaseX*1.37+phaseZ*3.54)%period,(-phaseX*2.10+phaseZ*3.2)%period);
-      const time=race.time, tileX=Math.floor(x/24), tileZ=Math.floor(z/24);
+      const time=this.weatherTime, tileX=Math.floor(x/24), tileZ=Math.floor(z/24);
       gl.uniform3f(world.WaveTime,(time*1.72)%period,(time*2.32)%period,(time*2.18)%period);
       gl.uniform2f(world.GroundOrigin,x/24-tileX,z/24-tileZ);
       if(weather>1.5){
@@ -1200,8 +1289,7 @@
       visible.length=0;
       const chunks=this.courseChunks(course);
       for(const chunk of chunks){
-        const {batch,bounds,detailBounds,baseCount,propIndex,reverseOnly,forwardOnly}=chunk;
-        if(propIndex!==undefined&&race.brokenProps?.[propIndex])continue;
+        const {batch,bounds,detailBounds,baseCount,reverseOnly,forwardOnly}=chunk;
         if((reverseOnly&&!course.reverse)||(forwardOnly&&course.reverse))continue;
         const distance=distanceToBounds(x,z,bounds);
         if(distance>=range*range || !insideSidePlanes(bounds,this.visibilityPlanes))continue;
@@ -1256,7 +1344,9 @@
       const stunt=car.airborne?mix(car.previousStuntRoll||0,car.stuntRoll||0,alpha):0;
       const height=1-compression*.09;
       const id=car.kind||car.model?.id||['harbour-gt','vesper-r','tomis-rs'][car.id%3];
-      const bank=course.curvatureAt&&!car.airborne ? clamp(Math.atan2(course.at(s,d+1).y-course.at(s,d-1).y,2),-.28,.28) : 0;
+      const bank=course.curvatureAt&&!car.airborne
+        ? clamp(view.roadBank ?? Math.atan2(course.at(s,d+1).y-course.at(s,d-1).y,2),-.28,.28)
+        : 0;
       pose(this.model,q.x,q.y+alt+.019-compression*.020,q.z,h,(car.roll||0)+stunt+bank,slope,1,height,1);
       if(car.airborne){
         const pivot=.61;
@@ -1339,9 +1429,9 @@
         const x=view.q.x-eye[0], z=view.q.z-eye[2];
         const ahead=x*sn+z*c, across=x*right[0]+z*right[2];
         if(ahead<-(car.length||4.5)*.5||Math.abs(across)>Math.max(0,ahead)*gx+3.1)continue;
-        const id=this.vehiclePose(view,course,alpha);
         const visibility=view.visibility*(1-BSR.smooth((view.gap-range+58)/46));
         if(visibility<=0)continue;
+        const id=this.vehiclePose(view,course,alpha);
         const lodDistance=car.traffic?Math.max(0,ahead)*1.75:Math.max(0,ahead)*1.50;
         this.drawVehicle(this.vehicleBatch(id,lodDistance,car,this.mirrorLod),car,id==='harbour-gt'?car.id%4:-1,visibility,carProgram);
       }
@@ -1349,6 +1439,9 @@
     }
     render(race,alpha,mode,delta,mirrorElement) {
       if(mode==='garage'){ this.renderGarage(race.player); return; }
+      // Weather and water animate during the countdown while the race clock is stopped.
+      if(mode==='countdown'||mode==='running'||mode==='finishing')
+        this.weatherTime+=clamp(delta,0,.08);
       const {gl,simple}=this;
       const course=race.course||track, {at}=course;
       const camera=this.setCamera(race.player,alpha,mode,delta,course);
@@ -1393,6 +1486,7 @@
           view.visibility=visibility;
           view.h=q.h+mix(car.previousSlip||0,car.slip||0,alpha);
           view.alt=mix(car.previousHeight||0,car.altitude||0,alpha);
+          view.roadBank=null;
           view.nozzles=null;
           if(car===player || vehicleInView(view,eye,camera,track.CAR_HEIGHT))cars.push(view);
         }
@@ -1401,14 +1495,16 @@
       this.use(simple);
       gl.enable(gl.BLEND);
       gl.depthMask(false);
-      for(const {car,q,h,alt,s,d,visibility} of cars){
+      for(const view of cars){
+        const {car,q,h,alt,s,d,visibility}=view;
         if(visibility<.5)continue;
         const rise=car.route&&!car.airborne?alt+.04:.02;
         const halfBase=car.traffic?car.length*.33:1.4;
         const slope=Math.atan2(course.surfaceHeight(s+halfBase,d)-course.surfaceHeight(s-halfBase,d),halfBase*2);
-        const ramp=course.rampAt?.(s) ?? course.ramp;
         const roadsideBank=course.curvatureAt ? Math.atan2(at(s,d+1).y-at(s,d-1).y,2) : 0;
-        const bank=roadsideBank+(car.route&&!car.airborne ? ramp.bank?.(s,d) ?? 0 : 0);
+        view.roadBank=roadsideBank;
+        const bank=roadsideBank+(car.route&&!car.airborne
+          ? (course.rampAt?.(s) ?? course.ramp).bank?.(s,d) ?? 0 : 0);
         pose(this.model,q.x,q.y+rise,q.z,h,bank,slope,(car.width ? .64*car.width : 1.34)+alt*.11,1,
           (car.length ? .59*car.length : 2.60)+alt*.11);
         mul(this.matrix,this.viewProject,this.model);
@@ -1436,7 +1532,7 @@
       if(this.fx)this.fx.draw(this,camera,cars,race.time,race);
       if(useTarget)this.composite(camera,blur);
       if(this.fx&&mode==='running')this.fx.drawWind(this,camera,speed,nitro,windy);
-      if(this.fx&&storm&&mode!=='events')this.fx.drawRain(this,camera,race.time,speed);
+      if(this.fx&&storm&&mode!=='events')this.fx.drawRain(this,camera,this.weatherTime,speed);
       if(this.debug&&!race.event.surfaceTrack)this.debugWorld(cars,course.worldStation(camera.s));
       this.renderMirror(mirrorElement,race,alpha,this.carViews,light,night,weather,mode,views);
     }

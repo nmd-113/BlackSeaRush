@@ -10,7 +10,7 @@
     'warning-sub','speed','nitro-label','nitro-key','nitro-value','nitro-status','resolution-setting',
     'performance-setting','effects-setting','frame-rate-setting','antialias-setting','motion-blur-setting',
     'performance-mode-setting','performance-mode-detail',
-    'auto-accelerate-setting','sounds-setting','music-setting','manual-controls','elimination','cut-label','cut-timer',
+    'auto-accelerate-setting','touch-controls-setting','sounds-setting','music-setting','manual-controls','elimination','cut-label','cut-timer',
     'chapter-mode','chapter-title','event-mode','event-chapter','event-title','event-description','event-lock','event-type',
     'garage-mode','garage-car','garage-description','garage-event','garage-event-targets','garage-lock','paint-name',
     'finish-title','finish-time','finish-event','finish-stars','finish-best','finish-stats','finish-perf','finish-car','finish-unlock',
@@ -133,7 +133,9 @@
       return [mapCenterX+(x*cos-z*sin)*mapScale,mapCenterY-(x*sin+z*cos)*mapScale];
     };
     const append=(p,move=false) => {
-      const [x,y]=project(p);
+      const dx=p.x-origin.x, dz=p.z-origin.z;
+      const x=mapCenterX+(dx*cos-dz*sin)*mapScale;
+      const y=mapCenterY-(dx*sin+dz*cos)*mapScale;
       if (move) ctx.moveTo(x,y);
       else ctx.lineTo(x,y);
     };
@@ -313,6 +315,8 @@
   const driftInput = new BSR.DriftInput();
   const physical = new Map();
   const steering = new Map();
+  const touchPointers = new Map();
+  let touchDriftPointer = null;
   const throttleKeys = new Map();
   const REMOTE_THROTTLE_MS = 650;
   let drift = 0, boost = false, aim = 0;
@@ -323,6 +327,8 @@
   let lastBack = -Infinity;
   function clearInput() {
     steering.clear();
+    touchPointers.clear();
+    touchDriftPointer = null;
     throttleKeys.clear();
     aim = 0;
     padNeedsNeutral ||= Math.abs(padSteer) > 0;
@@ -350,6 +356,8 @@
   let telemetry = get('perf') === 'true';
   let highEffects = get('effects') !== 'reduced';
   let autoAccelerate = get('auto-accelerate') !== 'off';
+  let touchControls = get('touch-controls') === null
+    ? navigator.maxTouchPoints > 0 : get('touch-controls') === 'on';
   const prompts={
     remote:{steer:'← →',drift:'← / →',confirm:'OK',back:'↩',throttle:'↑'},
     keyboard:{steer:'← →',drift:'← / →',confirm:'Enter',back:'Esc',throttle:'↑'},
@@ -604,6 +612,8 @@
     write('effects-setting',highEffects ? 'Full' : 'Reduced');
     write('auto-accelerate-setting',autoAccelerate ? 'On' : 'Off');
     elements['auto-accelerate-setting'].parentElement.setAttribute('aria-pressed',String(autoAccelerate));
+    write('touch-controls-setting',touchControls ? 'On' : 'Off');
+    elements['touch-controls-setting'].parentElement.setAttribute('aria-pressed',String(touchControls));
     write('sounds-setting',sound.enabled?'On':'Off');
     elements['sounds-setting'].parentElement.setAttribute('aria-pressed',String(sound.enabled));
     write('music-setting',music.enabled?'On':'Off');
@@ -642,6 +652,7 @@
   function start(event) {
     const model=chosenCar(), paint=career.paintFor(model);
     race = new Race(event,{model,color:paint.color});
+    mapPath(race.course);
     updateProgressMarkers(race);
     renderer.reset();
     metrics.reset();
@@ -850,6 +861,13 @@
       displaySettings();
       invalidate();
     }
+    if (action === 'touch-controls' && mode === 'settings') {
+      touchControls = !touchControls;
+      save('touch-controls',touchControls ? 'on' : 'off');
+      clearInput();
+      displaySettings();
+      invalidate();
+    }
     if (action==='sounds' && mode==='settings') {
       sound.setEnabled(!sound.enabled);
       save('sounds',sound.enabled?'on':'off');
@@ -964,7 +982,7 @@
         driftInput.cancel('key');
       }
       if (first || held || (tv && event.repeat && last !== undefined)) steering.set(code,{
-        direction,
+        direction, source:'key',
         tap:first ? now + STEER_PULSE_MS : (held?.tap ?? now),
         until:tv ? now + (remoteSendsKeyup ? 720 : REMOTE_REPEAT_MS) : Infinity,
         time:first ? now : (held?.time ?? now),
@@ -988,6 +1006,49 @@
       if (held) held.until = Math.min(held.until,held.tap);
     }
   });
+  elements.view.addEventListener('pointerdown',event=>{
+    if(!touchControls||event.pointerType!=='touch'||mode!=='running'||fatal||lost)return;
+    event.preventDefault();
+    const rect=elements.view.getBoundingClientRect();
+    const direction=event.clientX<rect.left+rect.width*.5?-1:1;
+    const steeringKey='touch:'+event.pointerId;
+    const now=performance.now();
+    touchPointers.set(event.pointerId,{steeringKey,direction,startX:event.clientX,startY:event.clientY,swiped:false});
+    steering.set(steeringKey,{direction,source:'touch',time:now,until:Infinity});
+    if (touchDriftPointer!==null) driftInput.cancel('touch');
+    touchDriftPointer=event.pointerId;
+    steerPressed(direction,'touch',now);
+    try { elements.view.setPointerCapture(event.pointerId); } catch (_) {}
+  });
+  elements.view.addEventListener('pointermove',event=>{
+    const touch=touchPointers.get(event.pointerId);
+    if(!touch||touch.swiped)return;
+    const dx=event.clientX-touch.startX, dy=event.clientY-touch.startY;
+    if(dy>-48||Math.abs(dy)<Math.abs(dx)*1.15)return;
+    event.preventDefault();
+    touch.swiped=true;
+    steering.delete(touch.steeringKey);
+    if (touchDriftPointer===event.pointerId) {
+      touchDriftPointer=null;
+      driftInput.cancel('touch');
+    }
+    boost=true;
+  });
+  function releaseTouch(event,cancelled=false) {
+    const touch=touchPointers.get(event.pointerId);
+    if(!touch)return;
+    touchPointers.delete(event.pointerId);
+    const now=performance.now(), held=steering.get(touch.steeringKey);
+    if (held && !cancelled && now<held.time+STEER_PULSE_MS) held.until=held.time+STEER_PULSE_MS;
+    else steering.delete(touch.steeringKey);
+    if(touchDriftPointer!==event.pointerId)return;
+    touchDriftPointer=null;
+    if(cancelled||touch.swiped)driftInput.cancel('touch');
+    else steerReleased(touch.direction,'touch',now);
+  }
+  elements.view.addEventListener('pointerup',event=>releaseTouch(event));
+  elements.view.addEventListener('pointercancel',event=>releaseTouch(event,true));
+  elements.view.addEventListener('lostpointercapture',event=>releaseTouch(event,true));
   window.addEventListener('tizenhwkey',event => {
     if (event.keyName === 'back') {
       if (event.preventDefault) event.preventDefault();
@@ -1066,7 +1127,7 @@
       if (now >= held.until) {
         steering.delete(code);
         const gesture=driftInput.held;
-        if (gesture?.source==='key' && gesture.direction===held.direction) {
+        if (held.source==='key' && gesture?.source==='key' && gesture.direction===held.direction) {
           if (tv&&!remoteSendsKeyup&&!held.repeated) {
             if (!gesture.second) driftInput.release('key',held.direction,held.time+STEER_PULSE_MS);
           } else driftInput.cancel('key');
@@ -1119,7 +1180,7 @@
     dash.classList.toggle('boosting',c.boost>0);
     write('nitro-label',c.boost > 0 ? (c.boostClean ? 'EXIT BOOST' : 'BOOST') :
       c.driftChargeTime >= DRIFT_CHARGE_START ? 'DRIFT' : 'NITRO');
-    write('nitro-status',c.pickupTimer>0 ? 'NITRO PICKUP' : c.propTimer>0 ? 'PROP HIT · +NITRO' : c.airborne ? 'AIRTIME CHARGE' :
+    write('nitro-status',c.pickupTimer>0 ? 'NITRO PICKUP' : c.airborne ? 'AIRTIME CHARGE' :
       c.exitWindow>0 ? 'BOOST ON EXIT' : c.drafting&&c.nitro<1 ? 'DRAFTING' : '');
     const nitroKey=prompts[inputMode].confirm.toUpperCase();
     write('nitro-key',c.done || c.crashTimer > 0 ? '' : c.boost > 0 ? nitroKey+' STOP' : c.nitro > 0 ? nitroKey : '');
@@ -1287,10 +1348,6 @@
         write('loading-status','Preparing track and cars…');
         // Let the loading screen paint before synchronous shader and mesh setup.
         if (!document.hidden) await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-        mapPath(track);
-        mapPath(BSR.reverseTrack);
-        mapPath(BSR.makeMamaiaCourse(2));
-        mapPath(BSR.makeMamaiaCourse(4));
       }
       renderer = new Renderer(elements.view,resolution,images,performanceMode);
       if (renderer.gl.isContextLost()) return;

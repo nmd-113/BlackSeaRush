@@ -11,11 +11,11 @@ The 3.50 km loop starts northbound beside the Black Sea, crosses through a beach
 | Sector | Station | Layout |
 |---|---:|---|
 | Surf Straight | 0–930 m | Packed wet sand toward the sea and loose sand inland. Three optional timber jumps at 190, 416, and 662 m, with two water-side bottles. [Sunny view](captures/v0.8.0/01-surf-straight-sunny.jpg) |
-| Beach Club Chicane | 930–1,740 m | Loose-sand S-curves, alternating curbs, hotels, terraces, and breakable sunbeds and umbrellas. Props give 12 percentage points of nitro once per race. [Sunset view](captures/v0.8.0/02-beach-club-sunset.jpg) |
+| Beach Club Chicane | 930–1,740 m | Loose-sand S-curves, alternating curbs, hotels, and terraces. Sunbeds and umbrellas sit beyond the race barriers. [Sunset view](captures/v0.8.0/02-beach-club-sunset.jpg) |
 | Lake Siutghiol Dirt Bank | 1,740–2,790 m | A 120 m gravel entry leads onto dirt, beside reeds and a timber pier. The optional right-side dock jump launches at 2,174 m and can reward a clean barrel roll. [Overcast view](captures/v0.8.0/03-siutghiol-dock-overcast.jpg) |
 | Dune Hairpin | 2,790–3,500 m | A wider sand return with up to 10° of camber. Reflective markers lead back to the start/finish line. [Night view](captures/v0.8.0/04-dune-hairpin-night.jpg) |
 
-The centerline's minimum sampled radius is about 44 m. The half-width runs from roughly 8.1 m on the lake return to 14.3 m in the dunes, with wider shoulders along the jump lines. Six bottles are available each lap.
+The centerline's minimum sampled radius is about 44 m. The half-width runs from roughly 8.1 m on the lake return to 14.3 m in the dunes, with wider shoulders along the jump lines. Six authored bottle locations per lap provide candidates for the selected car's pickup layout.
 
 ## Surface handling
 
@@ -51,9 +51,9 @@ Surf Circuit sets the baseline for the Mamaia pack. Beach Club Points Race gives
 | Streetlight mesh, baked light tint and emissive material | Reuse for route-side lamps and gate lights. |
 | Boundary walls, bollard shapes and curb materials | Reskin into low beach dividers, cones, reflective dune markers, and chicane curbs. |
 | Stunt ramp physics and placement interface | Reuse the launch, deck, landing, and reward logic. Build timber ramps and a supported lakeside spur from existing geometry primitives and palette. |
-| Trees, rocks, gravel shader and shared atlas | Reuse shrubs and rocks. Create sand and dirt with the gravel detail texture and vertex colors. Build reeds, umbrellas, loungers, kiosks, and deck planks as low-poly geometry using the existing atlas. |
+| Trees, rocks, terrain textures and shared atlas | Reuse shrubs and rocks. Combine vertex colors with the terrain texture for sand and with gravel detail for dirt. Build reeds, umbrellas, loungers, kiosks, and deck planks as low-poly geometry using the existing atlas. |
 
 - Batch static road, barriers, and scenery into approximately 80 m indexed meshes. Use the same frustum and distance culling for the main camera and mirror. Store each course's chunks separately so the renderer submits only the active track.
-- Keep windows and small scenery details in the existing distance-controlled index range. Use individual culled batches for only the five breakable props, which can disappear without rebuilding their static neighbors.
+- Keep windows and small scenery details in the existing distance-controlled index range. Check beach furniture footprints against nearby road segments, including the other arm of a bend.
 - Reuse the existing WebGL 1 shader programs, atlases, and local textures. Keep road and scenery buffers inside the 16-bit index limit. Both laps use the same uploaded geometry.
 - In four representative 720p Chrome captures with FXAA and blur enabled, traffic, effects and mirror included, Standard Mode used 26–42 total calls per frame and Performance Mode used 21–31. Actual Q80C frame time and memory use need on-device verification.

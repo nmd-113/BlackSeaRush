@@ -15,11 +15,17 @@ The package-ready directory is `dist/tizen/BlackSeaRush`. The build refreshes th
 
 The startup screen stays visible while textures load and WebGL prepares the course and vehicles. The main menu opens with its preview already rendered.
 
+On touch devices, tap or hold either half of the race view to steer. Tap once and hold the second press on the same side to drift in that direction. Swipe up to use nitro. **Touch controls** defaults on when the device reports touch support and saves the choice from Settings. Keep **Auto accelerate** on for touch-only driving.
+
 The renderer uses WebGL 1 and targets Samsung’s 2023 Tizen 7.0 / Chromium 94 baseline. The HUD is drawn at the screen’s CSS resolution, independently of the 3D drawing buffer. [Samsung TV web engine specifications](https://developer.samsung.com/smarttv/develop/specifications/web-engine-specifications.html)
 
 Open **Settings** from the main menu or Pause. Cycle **Render resolution** through 960×540, 1280×720, 1920×1080, 2560×1440, and 3840×2160 as supported by the device. **Frame rate** selects a 30, 60, or 120 FPS cap. All three use the same 60 Hz simulation. Actual rendering is limited by the browser's refresh cadence and the device's performance. **Edge smoothing** switches FXAA on or off. **Motion blur** softens the scenery toward the edges at speed and grows stronger under nitro. **Race effects → Reduced** uses fewer wind streaks, smoke details, and particles. Wind remains visible if the device needs to render without the optional effects buffer.
 
 The TV defaults to 720p and 30 FPS with FXAA and motion blur enabled. Explicit display preferences are saved. Performance depends on the device and browser display refresh.
+
+The renderer animates rain and water during the countdown while the race clock is stopped. Weather freezes when paused and restarts with each event. Grass, sand, dirt, asphalt, and gravel use local repeating patterns, with mipmaps to soften distant detail. The scenery material does not set the car's grip or speed.
+
+Constanța’s open verges use dry grass and low detail broadleaf trees. Tuzla mixes sparse grass with exposed chalk. Mamaia keeps sand and reeds along the shoreline, while Mangalia’s marina remains paved. [Constanța municipal planting examples](https://primaria-constanta.ro/stire-pmc/incepe-campania-de-plantare-de-primavara-in-municipiul-constanta/)
 
 ### Performance Mode
 
@@ -38,9 +44,23 @@ Turn on **Performance display** and run **Quick Race → Reverse Storm Eliminati
 
 In repeated 14.3-second scripted Windows Chrome storm runs on a Radeon RX 7800 XT, v0.7.11 lowered average GPU render time by 9% with full effects and 11% with reduced effects at 1080p compared with v0.7.10. Performance Mode was enabled in both builds. CPU render submission averaged 24% less time with full effects and 9% less with reduced effects. The fixed 60 FPS cap applied to all runs. The physical Q80C remains untested.
 
+## Inspect opponent tuning
+
+Open the browser console with the game loaded. This example compares the first and fourth cars on the same event:
+
+~~~js
+const event = BSR.events.find(event => event.id === 'harbour-race');
+for (const model of [BSR.carsCatalog[0], BSR.carsCatalog[3]]) {
+  const { rivalTuning } = new BSR.Race(event, { model });
+  console.log(model.id, rivalTuning);
+}
+~~~
+
+The snapshot shows the course correction, the selected car's contribution to pace, effective circuit grip, and the final rival profile. Use `tuzla-ridge` as a reference. These values are set when a race starts and stay fixed as the field spreads out.
+
 ## Install with Apps2Samsung
 
-Open Apps2Samsung on the PC, select the Q80C, and choose **Install → Install a file… → BlackSeaRush-v0.9.4.wgt**. Apps2Samsung signs the local widget with a certificate for your TV during installation. If your PC already connects through the installed TV-Store relay, use the same TV entry. [Apps2Samsung FAQ](https://github.com/Apps2Samsung/Apps2Samsung/wiki/FAQ)
+Open Apps2Samsung on the PC, select the Q80C, and choose **Install → Install a file… → BlackSeaRush-v0.9.5.wgt**. Apps2Samsung signs the local widget with a certificate for your TV during installation. If your PC already connects through the installed TV-Store relay, use the same TV entry. [Apps2Samsung FAQ](https://github.com/Apps2Samsung/Apps2Samsung/wiki/FAQ)
 
 Run `.\tools\package-wgt.ps1` from the project directory to rebuild the offline ZIP, unsigned widget, and their SHA-256 checksums in `dist\tizen`. The filenames use the version in `app\config.xml`.
 

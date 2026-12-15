@@ -166,14 +166,23 @@
     return surface==='loose-sand'||surface==='dirt'||surface==='gravel';
   }
   const picks=[[256,9.7],[720,10.2],[1325,-6.8],[1890,-5.7],[2400,5.8],[3025,-10.3]];
-  const props=[
-    {s:1048,d:-7.9,w:.92,l:2.05,h:.56,type:'sunbed'},
-    {s:1120,d:7.8,w:1.35,l:1.35,h:1.95,type:'umbrella'},
-    {s:1275,d:7.6,w:.92,l:2.05,h:.56,type:'sunbed'},
-    {s:1470,d:-7.5,w:1.35,l:1.35,h:1.95,type:'umbrella'},
-    {s:1680,d:7.9,w:.92,l:2.05,h:.56,type:'sunbed'}
+  // Beach furniture belongs on the beach, beyond the road barrier.
+  const beachProps=[
+    {s:1048,side:-1,type:'sunbed'}, {s:1120,side:1,type:'umbrella'},
+    {s:1275,side:1,type:'sunbed'}, {s:1470,side:-1,type:'umbrella'},
+    {s:1680,side:1,type:'sunbed'}
   ];
   const {CAR_HALF_W,CAR_HALF_L,CAR_HEIGHT,overlap}=track;
+  const clearsRoadFootprint=BSR.roadClearanceCheck({at,edge},{end:LAP});
+  function sceneryPosition(s,d,angle,w,l){
+    const side=d<0?-1:1;
+    for(let step=0;step<=45;step++){
+      const offset=d+side*step*1.5, p=at(s,offset);
+      if(clearsRoadFootprint(p,w,l,p.h+angle))
+        return {s,d:offset};
+    }
+    return null;
+  }
   const WALL_THICKNESS=.48, WALL_HEIGHT=.64;
   const barrier=(_s,side)=>side===-1||side===1;
   const wallHeight=()=>WALL_HEIGHT;
@@ -208,7 +217,7 @@
       startBarrier:{s:START},gravelSections:[],gravelWidth:()=>0,solidsNear:noSolids,
       stationGap:(a,b)=>wrap(a-b+LAP*.5)-LAP*.5,
       ramps,ramp:inactiveRamp,rampAt,
-      destructibles:props
+      beachProps,sceneryPosition
     };
     cachedCourses.set(laps,course);
     return course;

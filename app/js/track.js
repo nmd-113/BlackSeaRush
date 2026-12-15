@@ -177,7 +177,8 @@
           source.w <= 0 || source.l <= 0 || source.h <= 0) continue;
       const {s,d,w,l,h,type} = source;
       const p = at(s,d);
-      const proxy = makeProxy(s,d,w,l,h,p.h + (source.angle || 0),p.x,p.y + (source.lift || 0),p.z,type || 'prop',
+      const foundation=source.foundationDepth||0;
+      const proxy = makeProxy(s,d,w,l,h+foundation,p.h + (source.angle || 0),p.x,p.y + (source.lift || 0)-foundation,p.z,type || 'prop',
         d < 0 ? -1 : 1);
       addToBuckets(solidBuckets,proxy,Math.hypot(w,l) * .75 + Math.abs(d) * .13 + 13);
       solids.push(proxy);
@@ -217,6 +218,36 @@
     if (depth === br) return { x:Math.sign(bx || 1)*b.cos,z:-Math.sign(bx || 1)*b.sin,depth };
     return { x:Math.sign(bz || 1)*b.sin,z:Math.sign(bz || 1)*b.cos,depth };
   }
+  // Index road footprints in world space so nearby arms and circuit seams
+  // participate in scenery placement checks.
+  game.roadClearanceCheck = function ({at,edge},{
+    start=0,end,extraWidth=1.4,segmentLength=6.4,cellSize=48
+  }) {
+    const roadCells=new Map();
+    const footprint=(p,w,l,yaw)=>({x:p.x,z:p.z,y:0,height:1,w,l,cos:Math.cos(yaw),sin:Math.sin(yaw)});
+    function visitCells(box,visit) {
+      const radius=Math.hypot(box.w,box.l)*.5;
+      for (let x=Math.floor((box.x-radius)/cellSize);x<=Math.floor((box.x+radius)/cellSize);x++) {
+        for (let z=Math.floor((box.z-radius)/cellSize);z<=Math.floor((box.z+radius)/cellSize);z++) {
+          if (visit(`${x},${z}`)) return true;
+        }
+      }
+      return false;
+    }
+    for (let s=start;s<end;s+=4) {
+      const mid=Math.min(s+2,end), left=edge(mid,-1), right=edge(mid,1);
+      const p=at(mid,(left+right)*.5);
+      const road=footprint(p,right-left+extraWidth,segmentLength,p.h);
+      visitCells(road,key=>{
+        if (!roadCells.has(key)) roadCells.set(key,[]);
+        roadCells.get(key).push(road);
+      });
+    }
+    return (p,w,l,yaw=p.h)=>{
+      const box=footprint(p,w,l,yaw);
+      return !visitCells(box,key=>roadCells.get(key)?.some(road=>overlap(box,road)));
+    };
+  };
   function contact(s,d,slip,altitude) {
     const n = bucketId(s);
     const nearWall = Math.min(d - edge(s,-1),edge(s,1)-d) < 3.4;

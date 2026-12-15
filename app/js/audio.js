@@ -5,6 +5,12 @@
     param.cancelScheduledValues(now);
     param.setTargetAtTime(value,now,seconds);
   };
+  function disconnectOnEnd(source,...nodes) {
+    source.onended=()=>{
+      source.disconnect();
+      for (const node of nodes) node.disconnect();
+    };
+  }
   class Sound {
     constructor(enabled = true) {
       this.enabled = enabled;
@@ -150,6 +156,7 @@
       gain.gain.setValueAtTime(.14,now);
       gain.gain.exponentialRampToValueAtTime(.001,now+length);
       oscillator.connect(gain).connect(this.master);
+      disconnectOnEnd(oscillator,gain);
       oscillator.start();
       oscillator.stop(now+length+.01);
     }
@@ -185,6 +192,7 @@
       gain.gain.setValueAtTime(level,now);
       gain.gain.exponentialRampToValueAtTime(.001,now+duration);
       oscillator.connect(gain).connect(this.master);
+      disconnectOnEnd(oscillator,gain);
       oscillator.start(now);
       oscillator.stop(now+duration+.01);
       if (!noiseAmount) return;
@@ -196,6 +204,7 @@
       tail.gain.setValueAtTime(noiseAmount,now);
       tail.gain.exponentialRampToValueAtTime(.001,now+duration);
       noise.connect(tone).connect(tail).connect(this.master);
+      disconnectOnEnd(noise,tone,tail);
       noise.start(now,Math.random()*.85);
       noise.stop(now+duration+.01);
     }
@@ -218,6 +227,7 @@
       tail.gain.linearRampToValueAtTime(level*.58,now+.054);
       tail.gain.exponentialRampToValueAtTime(.001,now+.31);
       noise.connect(tone).connect(tail).connect(this.master);
+      disconnectOnEnd(noise,tone,tail);
       noise.start(now,Math.random()*.85);
       noise.stop(now+.32);
     }
@@ -281,7 +291,9 @@
       const sin=Math.sin(origin.h+car.slip*.35), cos=Math.cos(origin.h+car.slip*.35);
       const nearest=[];
       let nearbySpray=0;
-      for(const other of race.cars.concat(race.traffic)){
+      const {cars,traffic}=race;
+      for(let i=0;i<cars.length+traffic.length;i++){
+        const other=i<cars.length?cars[i]:traffic[i-cars.length];
         const gap=course.stationGap?.(other.s,car.s) ?? other.s-car.s;
         if(other===car||other.done||other.eliminated||Math.abs(gap)>100)continue;
         const q=course.at(other.s,other.d), x=q.x-origin.x,z=q.z-origin.z;
@@ -296,7 +308,7 @@
       }
       nearest.sort((a,b)=>b.score-a.score);
       nearest.length=Math.min(nearest.length,this.voices.length-1);
-      const incoming=nearest.filter(item=>!this.voices.slice(1).some(voice=>voice.car===item.other));
+      const incoming=nearest.filter(item=>!this.voices.some((voice,i)=>i>0&&voice.car===item.other));
       for (let i=1;i<this.voices.length;i++) {
         const voice=this.voices[i];
         const audible=nearest.find(item=>item.other===voice.car)||incoming.shift();

@@ -27,8 +27,9 @@ body { user-select: none; }
   font-size: min(1.48vw, 2.63vh);
 }
 #view, #game-ui, .screen, #hud, .title-shade { position: absolute; inset: 0; width: 100%; height: 100%; }
-#view { display: block; }
-.screen { z-index: 3; }
+#view { display: block; touch-action: none; }
+#game-ui { pointer-events: none; }
+.screen { z-index: 3; pointer-events: auto; }
 #loading {
   display: grid;
   place-items: center;
@@ -240,6 +241,8 @@ button:disabled { opacity: .67; cursor: default; }
   padding: .25em .56em .49em .90em;
   border-top: .11em solid var(--hud-cyan);
   clip-path: polygon(0 0, 100% 0, 100% 100%, 9% 100%, 0 80%);
+  /* Isolate speed and nitro repainting from the rest of the HUD. */
+  will-change: transform;
 }
 .speed { display: flex; align-items: baseline; justify-content: flex-end; gap: .39em; }
 .speed strong { font-size: 2.85em; }

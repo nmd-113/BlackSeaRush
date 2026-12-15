@@ -1,6 +1,6 @@
 (() => {
   const {mix,smooth,clamp,rgb,sceneArt}=BSR;
-  const {Mesh,colors,local,hotel,roof,tree,rock,bakeStreetLight,sign}=sceneArt;
+  const {Mesh,colors,terrainKinds,local,hotel,roof,broadleaf,grassTuft,rock,bakeStreetLight,sign}=sceneArt;
   const {plain,metal,concrete,facade,glass,paint,water}=colors;
   const CHUNK=100, STEP=5, WATER=-.86;
 
@@ -111,9 +111,11 @@
     }
   }
 
-  function lighthouse(m,c,s){
-    const q=c.at(s,26);
+  function lighthouse(m,s,clearBuilding){
+    const q=clearBuilding(s,26,34,17);
+    if(!q)return;
     const base={...q,y:q.y-12};
+    prism(m,{...q,y:WATER-2},6.9,6.8,0,base.y-WATER+2.03,'#a39680');
     prism(m,base,6.8,5.9,0,2.2,'#ac9a7f');
     prism(m,base,3.2,2.66,2.2,10.4,'#fff0d0',12,false);
     prism(m,base,2.66,2.48,10.4,13.3,'#b95a48',12,false);
@@ -122,6 +124,8 @@
     prism(m,base,2.25,2.25,20.2,23.5,'#6c939d');
     prism(m,base,3.0,0,23.5,27.2,'#983c35');
     m.box(local(base,0,21.2,0),3.49,.74,3.49,plain,'#fff19b',plain,undefined,8);
+    const annex=local(base,9,.5,2);
+    m.box({...annex,y:WATER-2},8.1,annex.y-WATER+2.03,11.1,concrete,'#a39680');
     m.box(local(base,9,.5,2),8,3.4,11,facade,'#e2d0b1');
     roof(m,local(base,9,3.9,2),8.2,11.3,1.2,'#714335');
   }
@@ -142,7 +146,7 @@
       for(const side of [-1,1]){
         const shoulder=[point(c,s,c.edge(s,side),-.035),coast(s,side,0),coast(e,side,0),point(c,e,c.edge(e,side),-.035)];
         if(side<0)shoulder.reverse();
-        m.surface(shoulder,[grass,turf,turf,grass]);
+        m.surface(shoulder,[grass,turf,turf,grass],terrainKinds.grass);
         const rows=[0,.18,.52,.76,1];
         for(let i=1;i<rows.length;i++){
           const f=rows[i-1],g=rows[i];
@@ -160,19 +164,25 @@
         };
         const apron=[q,outer(s,q),outer(e,p),p];
         if(side<0)apron.reverse();
-        m.surface(apron,[side>0?sand:turf,side>0?sand:turf,side>0?sand:turf,side>0?sand:turf]);
+        m.surface(apron,[side>0?sand:turf,side>0?sand:turf,side>0?sand:turf,side>0?sand:turf],side>0?terrainKinds.sand:terrainKinds.grass);
       }
     }
     for(let s=Math.ceil((a-21)/47)*47+21;s<b;s+=47){
       const row=Math.floor(s/47),side=row%4===0?1:-1, v=coast(s,side,side>0?.14:.94);
       const q={x:v[0],y:v[1],z:v[2],h:c.at(s).h};
-      if(side<0&&row%3!==0)tree(m,q,row,1,.86);
+      if(side<0&&row%3!==0)broadleaf(m,{...q,y:q.y-.24},row+491,row%5===1?2:1,.60+(row%4)*.06);
       else rock(m,q,1.65+(row%3),.82,1.9,'#b5a789');
       if(side<0&&s>1000&&s<3000){
         const face=coast(s,side,.5);
         const ledge={x:face[0],y:face[1]-1.9,z:face[2],h:q.h+.14*(row%3-1)};
         rock(m,ledge,3.8+row%3,2.4,6.1,'#d7c6a7');
       }
+    }
+    for(let s=Math.ceil((a-5)/12)*12+5;s<b;s+=12){
+      const row=Math.floor(s/12), side=row%5===0?1:-1;
+      // Short clumps along the natural shoulder, clear of the road and the exposed chalk face.
+      const [x,y,z]=coast(s,side,.025+(row%3)*.035);
+      m.addDetails(()=>grassTuft(m,{x,y:y-.08,z},row+183,.62+(row%4)*.16));
     }
   }
   function lowerRoad(m,c,a,b){
@@ -224,7 +234,7 @@
     }
   }
   function* tuzlaMeshes(){
-    const c=BSR.makeCoastCourse('tuzla');
+    const c=BSR.makeCoastCourse('tuzla'),clearBuilding=roadClearance(c);
     for(let a=c.START-5;a<c.END;a+=CHUNK){
       const b=Math.min(a+CHUNK,c.END),m=new Mesh();
       road(m,c,a,b);
@@ -243,12 +253,15 @@
       for(const [s,d,label,reverse] of [[1110,11.8,'cliffs'],[2765,-12,'lighthouse'],
         [3460,11.8,'cove'],[3690,11.8,'cove',true],[2205,11.8,'cliffs',true]])
         if(s>=a&&s<b)board(m,c,s,d,label,reverse);
-      if(2780>=a&&2780<b)lighthouse(m,c,2780);
+      if(2780>=a&&2780<b)lighthouse(m,2780,clearBuilding);
       if(4720>=a&&4720<b){
-        const q=c.at(4720,17);
-        m.box({...q,y:q.y-.6},12,4.0,21,facade,'#f0d7b6');
-        roof(m,local(q,0,3.4,0),12.2,21.2,2,'#9c5e40');
-        sign(m,local(q,0,0,-10.65),1.71,'pier',8.4,1.26);
+        const q=clearBuilding(4720,17,12.2,21.2);
+        if(q){
+          m.box({...q,y:WATER-1.2},12.2,q.y-WATER+1.23,21.2,concrete,'#a39680');
+          m.box({...q,y:q.y-.6},12,4.0,21,facade,'#f0d7b6');
+          roof(m,local(q,0,3.4,0),12.2,21.2,2,'#9c5e40');
+          sign(m,local(q,0,0,-10.65),1.71,'pier',8.4,1.26);
+        }
       }
       yield {mesh:m};
     }
@@ -298,28 +311,61 @@
   }
   function marinaFront(m,q,s,index){
     const w=12+2*(index%3),l=18+3*(index%3),h=10+(index%4)*2;
+    // The promenade narrows beside the water. Support the seaward corners
+    // with a footing extending below the waterline.
+    const depth=Math.max(3.2,q.y-WATER+1.2);
+    m.box(local(q,0,-depth,0),w+.22,depth+.03,l+.22,concrete,'#8e928a');
     if(index%6===0){
       hotel(m,q,{type:'hotel',w,l,h,style:index%3,s});
       sign(m,local(q,w*.5+.2,0,0,-Math.PI/2),2.90,'hotel',7.9,1.3);
     }else{
-      m.box(q,w,h,l,facade,index%2?'#bcb6a5':'#d7c6ae');
+      const tint=index%2?'#bcb6a5':'#d7c6ae', half=l*.5;
+      const p=(x,y,z)=>{const a=local(q,x,y,z);return [a.x,a.y,a.z];};
+      const panel=(z0,z1,y0,y1,material,color,kind=0)=>{
+        if(z1-z0<.001||y1-y0<.001)return;
+        const x=w*.5, uv=material===facade?[(z0+half)/l,y0/h,(z1+half)/l,y1/h]:undefined;
+        m.quad(p(x,y0,z0),p(x,y0,z1),p(x,y1,z1),p(x,y1,z0),material,color,uv,kind);
+      };
+      for(const end of [-1,1]){
+        const z=end*half, a=p(-w*.5,0,z),b=p(w*.5,0,z),c=p(w*.5,h,z),d=p(-w*.5,h,z);
+        m.quad(...(end>0?[b,a,d,c]:[a,b,c,d]),facade,tint);
+      }
+      m.quad(p(-w*.5,0,half),p(-w*.5,0,-half),p(-w*.5,h,-half),p(-w*.5,h,half),facade,tint);
       m.box(local(q,0,h,0),w+.18,.43,l+.23,concrete,'#9b9d96');
-    }
-    // Glazing uses one trimmed strip per floor and a shared colored emissive material.
-    for(let floor=3.45;floor<h-1.6;floor+=2.43){
-      const panel=local(q,w*.5+.105,floor,0);
-      m.box(panel,.047,.92,l*.85,glass,'#a5aeb3');
-      m.addDetails(()=>{
-        for(let z=-l*.37;z<l*.43;z+=2.75){
+
+      // Fill the street-facing facade with disjoint masonry and window strips.
+      // Lit rooms are part of the strip, so they cannot fight the glass depth.
+      function frame(edge,y0,y1){
+        panel(-half,-edge,y0,y1,facade,tint);
+        panel(edge,half,y0,y1,facade,tint);
+      }
+      const shop=l*.445, glassTint='#a5aeb3';
+      panel(-half,half,0,.13,facade,tint);
+      frame(shop,.13,2.55);
+      panel(-shop,shop,.13,2.55,glass,'#a1bcc2');
+      let y=2.55;
+      for(let floor=3.45;floor<h-1.6;floor+=2.43){
+        const edge=l*.425, top=floor+.92;
+        panel(-half,half,y,floor,facade,tint);
+        frame(edge,floor,top);
+        panel(-edge,edge,floor,floor+.09,glass,glassTint);
+        panel(-edge,edge,floor+.78,top,glass,glassTint);
+        let left=-edge;
+        for(let z=-l*.37;z<edge;z+=2.75){
           const color=(Math.round(z+floor*2+s)%5+5)%5;
           if(color>2)continue;
-          m.box(local(q,w*.5+.152,floor+.09,z),.052,.69,1.14,plain,color===2?'#89bacc':'#dcab77',plain,undefined,8);
+          const start=Math.max(-edge,z-.57), end=Math.min(edge,z+.57);
+          panel(left,start,floor+.09,floor+.78,glass,glassTint);
+          panel(start,end,floor+.09,floor+.78,plain,color===2?'#89bacc':'#dcab77',8);
+          left=end;
         }
-      });
+        panel(left,edge,floor+.09,floor+.78,glass,glassTint);
+        y=top;
+      }
+      panel(-half,half,y,h,facade,tint);
+      m.box(local(q,w*.50+.64,2.53,0),1.37,.22,l*.94,plain,index%2?'#665148':'#3e6776');
+      if(index%3===0)sign(m,local(q,w*.5+.53,0,0,-Math.PI/2),2.87,'shops',8.4,1.17);
     }
-    m.box(local(q,w*.50+.18,.13,0),.44,2.42,l*.89,glass,'#a1bcc2');
-    m.box(local(q,w*.50+.64,2.53,0),1.37,.22,l*.94,plain,index%2?'#665148':'#3e6776');
-    if(index%3===0)sign(m,local(q,w*.5+.53,0,0,-Math.PI/2),2.87,'shops',8.4,1.17);
   }
   function underpassMesh(m,c,a,b,lights){
     const r=c.branch;
@@ -365,6 +411,30 @@
   }
   const MANGALIA_CENTER=[44,-40];
   const mangaliaQuay=(c,s)=>c.edge(s,-1)-mix(26,11.5,smooth((s-1020)/90)*smooth((2550-s)/90));
+  const MANGALIA_APRON_WIDTH=38, MANGALIA_APRON_HEIGHT=1.22;
+  const mangaliaApronEdge=(c,s)=>c.edge(s,1)+.1;
+  const mangaliaApronEdgeY=(c,s)=>Math.max(c.at(s,mangaliaApronEdge(c,s)).y-.15,c.at(s).y-.82);
+  function mangaliaGround(c,s,d){
+    if(d<0)return c.at(s,d).y-.15;
+    const edge=mangaliaApronEdge(c,s);
+    return mix(mangaliaApronEdgeY(c,s),MANGALIA_APRON_HEIGHT,clamp((d-edge)/(MANGALIA_APRON_WIDTH-edge),0,1));
+  }
+
+  function roadClearance(c){
+    const clearsRoadFootprint=BSR.roadClearanceCheck(c,{end:c.length});
+    return (s,d,w,l)=>{
+      const side=d<0?-1:1;
+      for(let i=0;i<=30;i++){
+        const offset=d+side*i*1.5, p=c.at(s,offset);
+        if(clearsRoadFootprint(p,w,l)){
+          // The underpass floor is lower than the promenade apron.
+          if(c.id==='mangalia')p.y=mangaliaGround(c,s,offset);
+          return p;
+        }
+      }
+      return null;
+    };
+  }
 
   function* mangaliaWater(c){
     // The quay encloses the island. Water starts beneath its outer lip and
@@ -389,26 +459,26 @@
     }
   }
 
-  function promenade(m,c,a,b,lights){
+  function promenade(m,c,a,b,lights,clearBuilding){
     const waterside=s=>s>=1110&&s<2470;
     const quay=t=>mangaliaQuay(c,t);
     for(let s=a;s<b;s+=10){
       const e=Math.min(s+10,b);
-      const inside=edge(c,1),outside=edge(c,-1);
+      const outside=edge(c,-1);
       strip(m,c,s,e,quay,outside,-.15,concrete,'#a6aeb0');
       const island=t=>{
-        const p=c.at(t,inside(t)+.1), base=c.at(t,0);
-        return [p.x,Math.max(p.y-.15,base.y-.82),p.z];
+        const p=c.at(t,mangaliaApronEdge(c,t));
+        return [p.x,mangaliaApronEdgeY(c,t),p.z];
       };
       const back=t=>{
-        const p=c.at(t,38);
-        return [p.x,1.22,p.z];
+        const p=c.at(t,MANGALIA_APRON_WIDTH);
+        return [p.x,MANGALIA_APRON_HEIGHT,p.z];
       };
       const apronStart=island(s), apronEnd=island(e);
       m.quad(apronStart,back(s),back(e),apronEnd,concrete,'#a3a39d');
       // Connect the apron to the outer shoulder along the sunken approaches.
       if(c.branch.floor(s)>0||c.branch.floor(e)>0){
-        const low=t=>point(c,t,inside(t)+.1,-.28);
+        const low=t=>point(c,t,mangaliaApronEdge(c,t),-.28);
         m.quad(low(s),low(e),apronEnd,apronStart,concrete,'#8e8d86');
       }
       m.face([back(s),[MANGALIA_CENTER[0],1.17,MANGALIA_CENTER[1]],back(e)],concrete,'#7c8583');
@@ -422,6 +492,7 @@
       const index=Math.floor(s/34),water=waterside(s),side=water?-1:index%2===0?-1:1;
       const d=c.edge(s,side)+side*1.95;
       const q=c.at(s,d);
+      q.y=mangaliaGround(c,s,d);
       if(side>0)q.h+=Math.PI;
       lamp(m,q,lights,water&&index%3===0);
       if(water&&index%2===0){
@@ -430,38 +501,48 @@
         boat(m,p,index);
         const dock=c.at(s+8,-21);
         m.box({...dock,y:WATER+.41},9.5,.36,1.25,concrete,'#a49d83');
+        for(const x of [-3.6,3.6])m.box({...local(dock,x,0,0),y:WATER-.9},.36,1.36,.40,concrete,'#8e928a');
       }
     }
     for(let s=Math.ceil((a-42)/43)*43+42;s<b;s+=43){
       const index=Math.floor(s/43);
       if(s>2310&&s<3160){
-        const q=c.at(s,c.edge(s,-1)-13);
-        marinaFront(m,q,s,index);
+        const w=12+2*(index%3),l=18+3*(index%3);
+        const q=clearBuilding(s,c.edge(s,-1)-13,w+3,l+1);
+        if(q)marinaFront(m,q,s,index);
         if(index%2===0){
-          const tall=c.at(s,34+(index%4)*2);
-          m.box({...tall,y:.91},12,8+index%4*3,19,facade,index%3?'#989890':'#c6b6a2');
-          m.box({...tall,y:3.74},12.1,.42,19.1,plain,'#72b2c2',plain,undefined,8);
+          const tall=clearBuilding(s,34+(index%4)*2,12.2,19.2);
+          if(tall){
+            m.box({...tall,y:WATER-1.2},12.1,Math.max(2.2,tall.y-WATER+1.2),19.1,concrete,'#93958b');
+            m.box(tall,12,8+index%4*3,19,facade,index%3?'#989890':'#c6b6a2');
+            m.box({...tall,y:tall.y+2.83},12.1,.42,19.1,plain,'#72b2c2',plain,undefined,8);
+          }
         }
         continue;
       }
       let side=1;
       if(!waterside(s)&&index%3!==0)side=-1;
-      const q=c.at(s,c.edge(s,side)+side*(11.1+index%4*1.26));
+      const q=clearBuilding(s,c.edge(s,side)+side*(11.1+index%4*1.26),15+2*(index%3),19+3*(index%3));
+      if(!q)continue;
       if(side>0)q.h+=Math.PI;
       marinaFront(m,q,s,index);
       if(index%3===0){
-        const p=c.at(s+4,c.edge(s,side)+side*(32+index%4*4));
-        m.box({...p,y:p.y-1.8},14+index%4*4,11+index%5*5,23,facade,'#8c979e');
+        const w=14+index%4*4, p=clearBuilding(s+4,c.edge(s,side)+side*(32+index%4*4),w,23);
+        if(p){
+          const depth=Math.max(3.2,p.y-WATER+1.2);
+          m.box(local(p,0,-depth,0),w+.1,depth+.025,23.1,concrete,'#8e928a');
+          m.box({...p,y:p.y+.02},w,11+index%5*5,23,facade,'#8c979e');
+        }
       }
     }
   }
   function* mangaliaMeshes(){
-    const c=BSR.makeCoastCourse('mangalia'), chunks=[],lights=[];
+    const c=BSR.makeCoastCourse('mangalia'), chunks=[],lights=[],clearBuilding=roadClearance(c);
     for(let a=0;a<c.length;a+=CHUNK){
       const b=Math.min(a+CHUNK,c.length),m=new Mesh();
       road(m,c,a,b);
       outerRails(m,c,a,b);
-      promenade(m,c,a,b,lights);
+      promenade(m,c,a,b,lights,clearBuilding);
       underpassMesh(m,c,a,b,lights);
       for(const [s,name,rear] of [[0,'mangaliaStart','mangaliaReverse'],[3250,'pier','promenade']])
         if(s>=a&&s<b)gate(m,c,s,name,rear);

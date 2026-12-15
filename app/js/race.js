@@ -5,6 +5,8 @@
   const NITRO_PER_SECOND = BOOST_COST / BOOST_TIME;
   const DRIFT_RELEASE = 1.08;
   const PICKUP_CHARGE = .24, DRAFT_CHARGE = .05;
+  const NITRO_PICKUP_ELEVATION = 1.55;
+  const PICKUP_HALF_LENGTH = 2.82, PICKUP_HALF_WIDTH = 2.04, PICKUP_HALF_HEIGHT = 1.05;
   const DRIFT_CHARGE_START = .36, DRIFT_CHARGE_CONTROLLED = .12, DRIFT_CHARGE_ASSISTED = .06;
   const DRIFT_SLIP_MIN = .055, DRIFT_SLIP_FULL = .225, DRIFT_CHARGE_MIN_MULTIPLIER = .5;
   const AIRTIME_CHARGE_RATE = .04, AIRTIME_CHARGE_MAX = .08;
@@ -24,6 +26,14 @@
     boulevard: {pace:1.028, corner:.86, acceleration:1.036, vision:1.22, inside:345, boostReserve:.17, risk:0},
     marina: {pace:1.034, corner:.89, acceleration:1.041, vision:1.25, inside:359, boostReserve:.16, risk:0},
     quayside: {pace:1.040, corner:.92, acceleration:1.046, vision:1.28, inside:374, boostReserve:.15, risk:1}
+  };
+  // Tuzla's ridge, climb and cliffs are the reference for competitive pace.
+  // Correct the earlier tracks for their easier lines while retaining event variation.
+  const TRACK_RIVAL_OFFSETS = {
+    waterfront: {pace:.026, corner:.18},
+    mamaia: {pace:.018, corner:.10},
+    tuzla: {pace:0, corner:0},
+    mangalia: {pace:0, corner:0}
   };
   const podiumPlaces = [3,2,1];
   const sprintGoals = ['Finish in the top 3','Finish in the top 2','Win the race'];
@@ -146,7 +156,7 @@
       landing:0,landImpact:0,done:0,eliminated:false,splits:[],wallTime:0,
       previousS:s,previousD:d,previousHeight:0,previousSlip:0,previousStuntRoll:0,
       lane:d,passLane:null,passTarget:null,passTime:0,packRecovery:0,
-      gravel:false,pickupTimer:0,pickupCount:0,propTimer:0,drafting:false,engineLoad:0 };
+      gravel:false,pickupTimer:0,pickupCount:0,drafting:false,engineLoad:0 };
   }
   function basis(course,s,d) {
     const p = course.at(s,d);
@@ -156,6 +166,36 @@
     return ramp.deckAt ? ramp.deckAt(s,d,approach) : ramp.deck(s,approach);
   }
   function charge(c,amount) { c.nitro=Math.min(1,c.nitro+amount); }
+  function pickupEntry(course,c,s,d) {
+    if (s<Math.min(c.previousS,c.s)-PICKUP_HALF_LENGTH ||
+        s>Math.max(c.previousS,c.s)+PICKUP_HALF_LENGTH ||
+        d<Math.min(c.previousD,c.d)-PICKUP_HALF_WIDTH ||
+        d>Math.max(c.previousD,c.d)+PICKUP_HALF_WIDTH) return Infinity;
+
+    // Sweep the chassis through the trigger in the same step on all three axes.
+    // Use world height so road slopes and airborne altitude share a reference.
+    const pickupY=course.at(s,d).y+NITRO_PICKUP_ELEVATION;
+    const chassisHalfHeight=course.CAR_HEIGHT*.5;
+    const previousY=course.at(c.previousS,c.previousD).y+c.previousHeight+chassisHalfHeight;
+    const currentY=course.at(c.s,c.d).y+c.altitude+chassisHalfHeight;
+    let enter=0, exit=1;
+    for (const [from,to,center,extent] of [
+      [c.previousS,c.s,s,PICKUP_HALF_LENGTH],
+      [c.previousD,c.d,d,PICKUP_HALF_WIDTH],
+      [previousY,currentY,pickupY,PICKUP_HALF_HEIGHT+chassisHalfHeight]
+    ]) {
+      const delta=to-from;
+      if (delta===0) {
+        if (Math.abs(from-center)>extent) return Infinity;
+        continue;
+      }
+      const a=(center-extent-from)/delta, b=(center+extent-from)/delta;
+      enter=Math.max(enter,Math.min(a,b));
+      exit=Math.min(exit,Math.max(a,b));
+      if (enter>exit) return Infinity;
+    }
+    return enter;
+  }
   const OFF_ROAD = {id:'gravel',grip:1,traction:1,speedLoss:1.8};
   const TARMAC = {id:'asphalt',grip:1,traction:1,speedLoss:0};
   function surfaceFor(course,car) {
@@ -418,12 +458,17 @@
       // and the size of the gap do not change these multipliers during the run.
       const {topSpeed,acceleration,grip}=this.handling;
       const profile=RIVAL_PROFILES[event.difficulty] || RIVAL_PROFILES.opening;
+      const trackOffset=TRACK_RIVAL_OFFSETS[event.surfaceTrack || 'waterfront'] || TRACK_RIVAL_OFFSETS.waterfront;
       const paceAdjustment=clamp((topSpeed-1)*.56+(acceleration-1)*.12,-.025,.08);
-      this.difficulty={...profile,pace:profile.pace+paceAdjustment,
+      this.difficulty={...profile,pace:clamp(profile.pace+trackOffset.pace+paceAdjustment,.925,1.14),
         acceleration:profile.acceleration*clamp(1+(acceleration-1)*.21,.99,1.055),
-        corner:profile.corner+(grip-1)*.22};
-      const circuitGripCorrection=this.course.id==='mamaia' ? .10+.15*this.carPerformance : 0;
+        corner:clamp(profile.corner+trackOffset.corner+(grip-1)*.22,0,1)};
+      const circuitGripCorrection=this.course.id==='mamaia' ? .20+.15*this.carPerformance : 0;
       this.rivalCircuitGrip=BSR.mix(.97,grip,circuitGripCorrection);
+      this.rivalTuning=Object.freeze({track:event.surfaceTrack || 'waterfront',
+        reference:'tuzla',vehiclePerformance:this.carPerformance,paceAdjustment,
+        circuitGripCorrection,circuitGrip:this.rivalCircuitGrip,
+        trackOffset:Object.freeze({...trackOffset}),profile:Object.freeze({...this.difficulty})});
       this.event=eventForCar(event,model);
       this.wet = event.weather==='storm';
       this.time = 0;
@@ -432,10 +477,12 @@
       this.nextCut = event.elimination ? (event.firstCut ?? event.cutInterval ?? GRACE) : Infinity;
       this.lastCut = null;
       this.collected = new Uint8Array(this.nitroPickups.length);
-      this.brokenProps = new Uint8Array(this.course.destructibles?.length ?? 0);
       this.gateRanks=event.points ? new Uint8Array(this.course.checkpoints.length) : null;
       if(event.points)for(const car of this.cars)car.points=0;
       this.traffic = [];
+      this.obstacles = [];
+      this.crossed = [];
+      this.crossedGates = [];
       this.trafficIndex = 0;
       this.trafficSpawns = trafficPlan(event,this.course);
     }
@@ -453,9 +500,14 @@
       const { FINISH, END, checkpoints, isGravel } = this.course;
       if (this.event.elimination && this.result) return;
       this.updateTraffic(dt);
-      const obstacles = this.cars.filter(c=>!c.eliminated).concat(this.traffic);
-      const crossed = [];
-      const gates = this.gateRanks ? [] : null;
+      const obstacles = this.obstacles;
+      obstacles.length = 0;
+      for (const car of this.cars) if (!car.eliminated) obstacles.push(car);
+      for (const car of this.traffic) obstacles.push(car);
+      const crossed = this.crossed;
+      crossed.length = 0;
+      const gates = this.gateRanks ? this.crossedGates : null;
+      if (gates) gates.length = 0;
       for (const c of this.cars) {
         if (c.eliminated) continue;
         c.previousS = c.s;
@@ -475,7 +527,6 @@
         c.landing = Math.max(0,c.landing-2.7*dt);
         c.packRecovery = Math.max(0,c.packRecovery-dt);
         c.pickupTimer = Math.max(0,c.pickupTimer-dt);
-        c.propTimer = Math.max(0,c.propTimer-dt);
         c.gravel = !c.airborne && isGravel(c.s,c.d);
         if (!c.id) this.drive(c,input,dt);
         else this.rival(c,this.rivalSpecs[c.id-1],dt,obstacles);
@@ -498,7 +549,6 @@
         }
       }
       this.collectNitro();
-      this.breakBeachProps();
       this.bump(dt);
       this.bumpTraffic(dt);
       this.chargeFromDraft(dt);
@@ -584,13 +634,11 @@
         const [s,d] = nitroPickups[i];
         let recipient=null, earliest=Infinity, closest=Infinity;
         for(const c of this.cars){
-          if (c.airborne || c.altitude>1 || c.nitro>=.998 || c.eliminated || c.done ||
-            s>c.s+2.35 || s<Math.min(c.previousS,c.s)-2.35) continue;
-          const travel=c.s-c.previousS || 1;
-          const t=clamp((s-c.previousS)/travel,0,1);
-          const across=Math.abs(BSR.mix(c.previousD,c.d,t)-d);
-          const enter=clamp((s-2.35-c.previousS)/travel,0,1);
-          if(across>1.70 || enter>earliest || (enter===earliest && across>=closest)) continue;
+          if (c.nitro>=.998 || c.eliminated || c.done) continue;
+          const enter=pickupEntry(this.course,c,s,d);
+          if (!Number.isFinite(enter) || enter>earliest) continue;
+          const across=Math.abs(BSR.mix(c.previousD,c.d,enter)-d);
+          if (enter===earliest && across>=closest) continue;
           recipient=c;
           earliest=enter;
           closest=across;
@@ -600,25 +648,6 @@
         recipient.pickupTimer=.85;
         recipient.pickupCount++;
         charge(recipient,PICKUP_CHARGE);
-      }
-    }
-    breakBeachProps() {
-      const {destructibles}=this.course;
-      if(!destructibles)return;
-      for(let i=0;i<destructibles.length;i++){
-        if(this.brokenProps[i])continue;
-        const prop=destructibles[i];
-        for(const car of this.cars){
-          if(car.done || car.eliminated || car.airborne || car.speed<9)continue;
-          const gap=raceGap(this.course,prop.s,car.s);
-          if(gap>prop.l*.5+1.65 || gap<-(prop.l*.5+1.65+car.speed*FIXED) ||
-            Math.abs(prop.d-car.d)>prop.w*.5+.92)continue;
-          this.brokenProps[i]=1;
-          car.pickupCount++;
-          car.propTimer=.85;
-          charge(car,.12);
-          break;
-        }
       }
     }
     chargeFromDraft(dt) {
@@ -649,8 +678,9 @@
       const steer = input.steer || 0;
       const rampEntryEnd = ramp.launch-46;
       if (c.s >= ramp.start-165 && c.s < rampEntryEnd) {
-        if (steer > .15 && c.d > 4.5) c.rampIntent = true;
-        else if (c.d < 3.6) c.rampIntent = false;
+        const side = ramp.side || 1;
+        if (steer*side > .15 && c.d*side > 4.5) c.rampIntent = true;
+        else if (c.d*side < 3.6) c.rampIntent = false;
       }
       const driftRequest=input.drift && input.drift===Math.sign(steer);
       if (driftRequest && canStartDrift(c,input.drift)) {
@@ -745,7 +775,7 @@
         c.velocitySlip = c.slip-direction;
       } else c.velocitySlip = c.slip-Math.atan2(c.lateral,Math.max(1,along));
       if (!c.id && c.rampIntent && !c.route && c.s >= ramp.start && c.s < ramp.launch-46 &&
-          c.d >= ramp.center(c.s)+.24 && ramp.contains(c.s,c.d,.23)) c.route = true;
+          (c.d-ramp.center(c.s))*(ramp.side || 1) >= .24 && ramp.contains(c.s,c.d,.23)) c.route = true;
       if (c.previousS < ramp.launch && c.s >= ramp.launch &&
           ramp.contains(c.previousS,c.previousD,.22) && ramp.contains(ramp.launch,c.d,.22)) {
         const b = basis(this.course,c.s,c.d);
@@ -961,15 +991,18 @@
       const gridSpacing=smooth(c.s/155);
       let target = clamp(BSR.mix(c.previousD,spec.lane,gridSpacing)+preview*profile.inside,-limit,rightLimit);
       const laneClear=(candidate,except,ahead,behind)=>!obstacles.some(other=>{
-        const gap=raceGap(this.course,other.s,c.s);
+        if(other===c || other===except || other.done || (other.route && !(other===player&&landingAhead)))return false;
         const width=(other.width||CAR_HALF_W*2)*.5;
-        const halfLength=other.traffic ? other.length*.5 : CAR_HALF_L;
-        return other!==c && other!==except && (!other.route || other===player&&landingAhead) && !other.done &&
-          gap>-(behind+halfLength) && gap<ahead+halfLength && Math.abs(other.d-candidate)<width+CAR_HALF_W+.48;
-      });
-      let leader = null, leaderGap=Infinity;
-      for (const other of obstacles) {
+        if(Math.abs(other.d-candidate)>=width+CAR_HALF_W+.48)return false;
         const gap=raceGap(this.course,other.s,c.s);
+        const halfLength=other.traffic ? other.length*.5 : CAR_HALF_L;
+        return gap>-(behind+halfLength) && gap<ahead+halfLength;
+      });
+      let leader = null, leaderGap=Infinity, carsBehind=0;
+      for (const other of obstacles) {
+        if(other===c)continue;
+        const gap=raceGap(this.course,other.s,c.s);
+        if(profile.risk && !other.traffic && other!==c && other.s<c.s)carsBehind++;
         const closing=Math.max(0,c.speed-other.speed);
         const distance = profile.vision*(other.traffic ? 52+closing*1.35 : 22*spec.nerve+closing*.94);
         const clearance = other.traffic ? other.width*.5+CAR_HALF_W+.68 : 2.8;
@@ -980,8 +1013,7 @@
           leaderGap=gap;
         }
       }
-      const pressured=profile.risk && this.nextCut-this.time<5 &&
-        obstacles.filter(other=>!other.traffic && other!==c && other.s<c.s).length<2;
+      const pressured=profile.risk && this.nextCut-this.time<5 && carsBehind<2;
       c.passTime = Math.max(0,c.passTime-dt);
       const passing=c.passTarget;
       const margin=passing?.traffic ? passing.length*.5+CAR_HALF_L+5 : 8;
@@ -1160,5 +1192,5 @@
       }
     }
   }
-  Object.assign(BSR,{ Race,FIXED,TOP_SPEED,DRIFT_CHARGE_START,events,starsFor,canStartDrift,eventForCar });
+  Object.assign(BSR,{ Race,FIXED,TOP_SPEED,NITRO_PICKUP_ELEVATION,DRIFT_CHARGE_START,events,starsFor,canStartDrift,eventForCar });
 })();

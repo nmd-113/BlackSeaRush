@@ -1,5 +1,5 @@
 (() => {
-  const { track, clamp, smooth } = BSR;
+  const { track, clamp, smooth, NITRO_PICKUP_ELEVATION } = BSR;
   const { nitroPickups } = track;
   const MARKS = 192, PUFFS = 108, SPARKS = 56, FLECKS = 64;
   const RUBBER = [.12,.10,.10], SMOKE = [.88,.90,.93], DUST = [.72,.60,.47], SPARK = [1,.71,.32];
@@ -33,7 +33,9 @@
   const pool = (count,make) => Array.from({length:count},make);
   const WIND_BASE = 16, WIND_COUNT = 2*WIND_BASE;
   const WIND_COLOR = [.87,.95,1];
-  const RAIN_LINES=138, RAIN_COLOR=[.78,.87,.96], MIST=[.66,.77,.84];
+  // Slightly denser streak field gives heavy rain more depth without adding
+  // a fullscreen overlay; the reduced-effects path remains capped at 84.
+  const RAIN_LINES=168, RAIN_COLOR=[.82,.90,.98], MIST=[.66,.77,.84];
   const BOOST_SAMPLES=24, BOOST_LIFETIME=.28;
   const BOOST_EDGE=[.12,.52,1], BOOST_CENTER=[.68,.91,1];
   const SCREEN_MATRIX = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
@@ -65,22 +67,7 @@
     return index+7;
   }
 
-  function smokeMaterial(gl) {
-    const vertex = 'attribute vec3 aPosition; attribute vec4 aColor; attribute vec2 aUV; uniform mat4 uMatrix; varying vec4 vColor; varying vec2 vUV; void main(){gl_Position=uMatrix*vec4(aPosition,1.0); vColor=aColor; vUV=aUV;}';
-    const fragment = 'precision mediump float; uniform sampler2D uMap; varying vec4 vColor; varying vec2 vUV; void main(){vec4 mask=texture2D(uMap,vUV); gl_FragColor=vec4(vColor.rgb*mask.r,mask.a*vColor.a);}';
-    const p = gl.createProgram();
-    for (const [type,source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]) {
-      const shader = gl.createShader(type);
-      gl.shaderSource(shader,source);
-      gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
-      gl.attachShader(p,shader);
-      gl.deleteShader(shader);
-    }
-    const attributes = ['Position','Color','UV'];
-    attributes.forEach((name,i)=>gl.bindAttribLocation(p,i,'a'+name));
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
+  function smokeMaterial(gl,shader) {
     const texture = gl.createTexture();
     const size = 64, pixels = new Uint8Array(size*size*4);
     const lobes = [[0,-.16,.60,1],[-.44,.02,.37,.83],[.39,.15,.41,.81],[-.24,.43,.36,.83],[.18,.37,.46,.74]];
@@ -104,11 +91,16 @@
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.activeTexture(gl.TEXTURE0);
-    return {p,attributes,texture,matrix:gl.getUniformLocation(p,'uMatrix'),map:gl.getUniformLocation(p,'uMap')};
+    return {...shader,texture};
   }
 
   class Effects {
-    constructor(gl) {
+    static createSmokeProgram(createProgram) {
+      const vertex = 'attribute vec3 aPosition; attribute vec4 aColor; attribute vec2 aUV; uniform mat4 uMatrix; varying vec4 vColor; varying vec2 vUV; void main(){gl_Position=uMatrix*vec4(aPosition,1.0); vColor=aColor; vUV=aUV;}';
+      const fragment = 'precision mediump float; uniform sampler2D uMap; varying vec4 vColor; varying vec2 vUV; void main(){vec4 mask=texture2D(uMap,vUV); gl_FragColor=vec4(vColor.rgb*mask.r,mask.a*vColor.a);}';
+      return createProgram(vertex,fragment,['Position','Color','UV'],['Matrix','Map']);
+    }
+    constructor(gl,smoke) {
       this.gl=gl;
       this.buffer=gl.createBuffer();
       this.data=new Float32Array(7*(MARKS*12+SPARKS*3+FLECKS*3+11*24+
@@ -127,13 +119,13 @@
       this.rainData=new Float32Array(RAIN_LINES*3*7);
       gl.bindBuffer(gl.ARRAY_BUFFER,this.rainBuffer);
       gl.bufferData(gl.ARRAY_BUFFER,this.rainData.byteLength,gl.DYNAMIC_DRAW);
-      this.smokeMaterial=smokeMaterial(gl);
+      this.smokeMaterial=smokeMaterial(gl,smoke);
       this.marks=pool(MARKS,()=>({start:-99,points:new Float32Array(12)}));
       this.puffs=pool(PUFFS,()=>({start:-99}));
       this.sparks=pool(SPARKS,()=>({start:-99}));
       this.flecks=pool(FLECKS,()=>({start:-99}));
       this.visiblePuffs=[];
-      this.tires=pool(11,()=>({active:false,anchor:new Float32Array(6),sample:new Float32Array(6),landing:0,serial:0,crashes:0,propTimer:0}));
+      this.tires=pool(11,()=>({active:false,anchor:new Float32Array(6),sample:new Float32Array(6),landing:0,serial:0,crashes:0}));
       this.boostPath=pool(BOOST_SAMPLES,()=>({time:-1,generation:0,outlets:new Float32Array(8),count:0}));
       this.reset();
     }
@@ -145,7 +137,7 @@
       this.trailRace=null;
       this.visiblePuffs.length=0;
       for (const list of [this.marks,this.puffs,this.sparks,this.flecks]) for (const item of list) item.start=-99;
-      for(const tires of this.tires){tires.active=false;tires.landing=0;tires.serial=0;tires.crashes=0;tires.propTimer=0;}
+      for(const tires of this.tires){tires.active=false;tires.landing=0;tires.serial=0;tires.crashes=0;}
     }
     noise() {
       this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0;
@@ -272,11 +264,8 @@
         tires.crashes=crashes;
         const landing=c.landing>tires.landing+.065;
         tires.landing=c.landing;
-        const propHit=c.propTimer>tires.propTimer;
-        tires.propTimer=c.propTimer;
         const gap=this.course.stationGap?.(c.s,race.player.s) ?? c.s-race.player.s;
         if(Math.abs(gap)>145) { tires.active=false; continue; }
-        if(propHit)this.debris(c,time,true,.41,quality?8:4);
         const gripLoss=Math.abs(c.velocitySlip??c.slip);
         const intensity=clamp((gripLoss-.14)*1.9,0,1);
         const grounded=c.speed>23 && !c.airborne && !c.hurt && !c.route && !c.done;
@@ -513,9 +502,9 @@
         const x=x0+(sideways+x0*.49*breeze)*age*(.32+depth*.7);
         if(Math.abs(x)>1.16||y<-1.22||y>1.13)continue;
         const tail=(.027+depth*.10+breeze*.085*depth)*(.64+.78*rainRandom(i,seed+3));
-        const strength=(.10+depth*.22)*smooth(age/.17)*smooth((1-age)/.21);
+        const strength=(.11+depth*.24)*smooth(age/.17)*smooth((1-age)/.21);
         const sway=tail*(sideways*.76+x0*breeze*.36);
-        const width=.0009+depth*.0015;
+        const width=.001+depth*.0017;
         used=writeVertex(data,used,x-sway,y+tail,0,RAIN_COLOR,0);
         used=writeVertex(data,used,x-width,y,0,RAIN_COLOR,strength);
         used=writeVertex(data,used,x+width,y-.006,0,RAIN_COLOR,strength*.57);
@@ -531,7 +520,7 @@
     }
     pickup(q,s,time,opacity) {
       const angle=time*1.45+s*.13, cs=Math.cos(angle), sn=Math.sin(angle);
-      const y=q.y+1.55+.18*Math.sin(time*3.4+s);
+      const y=q.y+NITRO_PICKUP_ELEVATION+.18*Math.sin(time*3.4+s);
       const mesh=NITRO_CANISTER, data=this.data;
       for(let i=0;i<mesh.length;i+=6){
         const x=mesh[i]*.97+mesh[i+1]*.24, z=mesh[i+2];
@@ -615,11 +604,11 @@
         renderer.use(material);
         gl.activeTexture(gl.TEXTURE7);
         gl.bindTexture(gl.TEXTURE_2D,material.texture);
-        gl.uniform1i(material.map,7);
+        gl.uniform1i(material.Map,7);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindBuffer(gl.ARRAY_BUFFER,this.smokeBuffer);
         gl.bufferSubData(gl.ARRAY_BUFFER,0,this.smokeData.subarray(0,this.smokeUsed));
-        gl.uniformMatrix4fv(material.matrix,false,renderer.viewProject);
+        gl.uniformMatrix4fv(material.Matrix,false,renderer.viewProject);
         renderer.batch({b:this.smokeBuffer,count:this.smokeUsed/9},[[3,0],[4,3],[2,7]],9,gl.TRIANGLES);
       }
       gl.depthMask(true);

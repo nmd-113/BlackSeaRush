@@ -8,8 +8,8 @@ Black Sea Rush is an offline 3D arcade racer set on fictional roads along Romani
 
 ## Play
 
-- **Desktop browser:** Download `BlackSeaRush-v0.9.4.zip` from the release, extract it, and open `index.html` in a WebGL-enabled browser. The extracted game works offline and needs no installation.
-- **Samsung TV:** Download `BlackSeaRush-v0.9.4.wgt`. With Apps2Samsung on your PC and its TV connection set up, select your TV and choose **Install → Install a file…**. Select the downloaded widget. Apps2Samsung signs the package for your TV during installation. Black Sea Rush targets the Samsung Q80C and Tizen 7.0. [Apps2Samsung FAQ](https://github.com/Apps2Samsung/Apps2Samsung/wiki/FAQ)
+- **Desktop browser.** Download `BlackSeaRush-v0.9.5.zip` from the release, extract it, and open `index.html` in a WebGL-enabled browser. The extracted game works offline and needs no installation.
+- **Samsung TV.** Download `BlackSeaRush-v0.9.5.wgt`. With Apps2Samsung on your PC and its TV connection set up, select your TV and choose **Install → Install a file…**. Select the downloaded widget. Apps2Samsung signs the package for your TV during installation. Black Sea Rush targets the Samsung Q80C and Tizen 7.0. [Apps2Samsung FAQ](https://github.com/Apps2Samsung/Apps2Samsung/wiki/FAQ)
 
 Start with **Campaign** to unlock the next event by earning at least one star. Qualifying in all four events opens the next chapter and unlocks its car. **Quick Race** gives immediate access to every track, event, and car and keeps its records separate. Progress, best times, paints, and settings are stored locally.
 
@@ -38,7 +38,9 @@ Choose from the **Tomis RS**, **Balkan Bullet**, **Harbour R**, and **Vesper R**
 
 Auto-accelerate starts enabled. Drift, draft close behind a rival, land jumps cleanly, and collect nitro bottles to build charge. Barrel rolls earn an extra jump reward. Toggle nitro on to spend the charge, or toggle it off to save the rest.
 
-**Settings** includes render resolution, a 30 / 60 / 120 FPS cap, FXAA, motion blur, race effects, auto-accelerate, sounds, and music. **Performance Mode** reduces scene detail and costly effects. Actual frame rate depends on your device.
+**Settings** includes render resolution, a 30 / 60 / 120 FPS cap, FXAA, motion blur, race effects, auto-accelerate, touch controls, sounds, and music. **Performance Mode** reduces scene detail and costly effects. Actual frame rate depends on your device.
+
+With **Touch controls** enabled, tap or hold either half of the race screen to steer. For a drift, tap once and hold the second press on the same side. Swipe up to use nitro. Keep **Auto accelerate** on when driving with touch alone.
 
 ## Screenshots
 
@@ -58,10 +60,17 @@ Run `node tools/build.cjs` from the repository root with Node.js 18 or later. Op
 
 ## Release notes
 
+### v0.9.5
+
+- Added invisible touchscreen steering, drift, and nitro gestures with a saved Settings switch.
+- Refined rival pace in Constanța and Mamaia, improved nitro pickup detection during jumps, and corrected the approach to Tuzla’s left-side stunt ramp.
+- Fixed flickering building windows, refined coastal terrain and vegetation, and animated rain during the countdown.
+- Reduced first-use rendering work and fixed the race-start HUD hitch reproduced in desktop Chromium. Improved cleanup after graphics setup failures and short audio cues.
+
 ### v0.9.4
 
 - Rebalanced car progression, campaign opponents, and traffic while keeping events challenging across car choices.
 - Refined drift control and nitro rewards, and tuned car-aware nitro pickup placement.
 - Added more expressive action camera, motion blur, and wind effects, with stronger effects under nitro.
 
-[Development and TV signing guide](DEVELOPMENT.md) · [Asset and soundtrack credits](ASSET-CREDITS.md) · [Mamaia design notes](MAMAIA-CIRCUIT.md) · [Tuzla and Mangalia design notes](COAST-CHAPTERS.md)
+[Development and TV signing guide](DEVELOPMENT.md) · [Technical audit](TECHNICAL-AUDIT.md) · [Asset and soundtrack credits](ASSET-CREDITS.md) · [Mamaia design notes](MAMAIA-CIRCUIT.md) · [Tuzla and Mangalia design notes](COAST-CHAPTERS.md)

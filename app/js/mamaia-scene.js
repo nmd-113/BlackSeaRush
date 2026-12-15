@@ -1,6 +1,6 @@
 (() => {
   const {mix, smooth, rgb, sceneArt} = BSR;
-  const {Mesh, colors, local, hotel, roof, tree, rock, bakeStreetLight} = sceneArt;
+  const {Mesh, colors, terrainKinds, local, hotel, roof, tree, grassTuft, rock, bakeStreetLight} = sceneArt;
   const {plain, metal, glass, concrete, facade} = colors;
   const CHUNK = 80, ROAD_STEP = 6, WATER = -.76, LAND = 1.37;
   const fabric = ['#e76945','#3c99a3','#e5b95f','#5782b4'];
@@ -28,6 +28,19 @@
   function placed(course,s,d,angle=0){
     const q=course.at(s,d);
     return {...q,y:groundY(q.x,q.z)-.04,h:q.h+angle};
+  }
+  function scenic(course,s,d,angle,w,l,draw){
+    const position=course.sceneryPosition(s,d,angle,w,l);
+    if(!position)return false;
+    const q=placed(course,position.s,position.d,angle);
+    // The shoreline slopes into the water. Buildings and furniture need a
+    // level patch of sand under their entire base, including after relocation.
+    for(const x of [-w*.5,0,w*.5]) for(const z of [-l*.5,0,l*.5]){
+      const corner=local(q,x,0,z);
+      if(groundY(corner.x,corner.z)<LAND-.035)return false;
+    }
+    draw(q);
+    return true;
   }
 
   function umbrella(m,q,tint,scale=1){
@@ -70,13 +83,38 @@
   }
   function resortSilhouette(m,q,index){
     const width=15+index%3*3, length=26+index%4*4, height=12+index%4*3;
-    m.box(q,width,height,length,facade,index%2?'#e7c2a0':'#e4d9b8');
-    roof(m,local(q,0,height,0),width+.3,length+.27,.68,'#955f48');
-    for(let y=2.8;y<height-1;y+=2.7){
-      for(const side of [-1,1]){
-        m.box(local(q,side*(width*.5+.035),y,0),.09,1.08,length*.91,glass,'#afc2c1');
+    const tint=index%2?'#e7c2a0':'#e4d9b8', rows=[];
+    for(let y=2.8;y<height-1;y+=2.7)rows.push(y);
+    const wall=(side)=>{
+      const half=length/2, bottom=0, end=length*.91/2;
+      const patch=(z0,z1,y0,y1,color)=>{
+        if(z1-z0<.001||y1-y0<.001)return;
+        const point=(z,y)=>worldPoint(q,side*width*.5,y,z);
+        const points=[point(z0,y0),point(z1,y0),point(z1,y1),point(z0,y1)];
+        const uv=[(z0+half)/length,y0/height,(z1+half)/length,y1/height];
+        m.quad(...(side<0?[points[1],points[0],points[3],points[2]]:points),facade,color,uv);
+      };
+      let y=bottom;
+      for(const row of rows){
+        patch(-half,half,y,row,tint);
+        patch(-half,-end,row,row+1.08,tint);
+        patch(end,half,row,row+1.08,tint);
+        // The pane shares the wall plane and fills a real opening; there is no
+        // opaque surface behind it to compete for depth at grazing angles.
+        const point=(z,y)=>worldPoint(q,side*width*.5,y,z);
+        const pane=[point(-end,row),point(end,row),point(end,row+1.08),point(-end,row+1.08)];
+        m.quad(...(side<0?[pane[1],pane[0],pane[3],pane[2]]:pane),glass,'#afc2c1');
+        y=row+1.08;
       }
+      patch(-half,half,y,height,tint);
+    };
+    wall(-1);wall(1);
+    for(const side of [-1,1]){
+      const a=worldPoint(q,-width/2,0,side*length/2),b=worldPoint(q,width/2,0,side*length/2);
+      const c=worldPoint(q,width/2,height,side*length/2),d=worldPoint(q,-width/2,height,side*length/2);
+      m.quad(...(side>0?[b,a,d,c]:[a,b,c,d]),facade,tint);
     }
+    roof(m,local(q,0,height,0),width+.3,length+.27,.68,'#955f48');
   }
   function reedClump(m,q,seed){
     for(let i=0;i<8;i++){
@@ -94,7 +132,7 @@
     for(let i=0;i<8;i++){
       const rim=angle=>worldPoint(q,11.8*Math.cos(angle),0,8.5*Math.sin(angle));
       const a=i*Math.PI/4,b=(i+1)*Math.PI/4;
-      m.surface([rim(a),tip,rim(b)],[sand,dune,sand]);
+      m.surface([rim(a),tip,rim(b)],[sand,dune,sand],terrainKinds.sand);
     }
   }
 
@@ -131,9 +169,12 @@
           const tint=surfaceTint(course,t,ds[index]);
           return index===1||index===ds.length-2 ? tint.map(value=>value*.93) : tint;
         };
+        const midS=(s+e)*.5,midD=(a[j-1]+a[j]+b[j]+b[j-1])*.25;
+        const id=course.surfaceAt(midS,midD).id;
+        const kind=id==='dirt'?terrainKinds.dirt:id==='gravel'?6:terrainKinds.sand;
         mesh.surface([edgePoint(s,a[j-1],j-1),edgePoint(s,a[j],j),
           edgePoint(e,b[j],j),edgePoint(e,b[j-1],j-1)],
-          [colorsAt(s,a,j-1),colorsAt(s,a,j),colorsAt(e,b,j),colorsAt(e,b,j-1)]);
+          [colorsAt(s,a,j-1),colorsAt(s,a,j),colorsAt(e,b,j),colorsAt(e,b,j-1)],kind);
       }
     }
   }
@@ -268,48 +309,41 @@
       const index=Math.round(s/44);
       if(s<930){
         const d=course.edge(s,1)+7;
-        umbrella(m,placed(course,s,d,.22),fabric[index%4]);
-        sunbed(m,placed(course,s+2.2,d+1.6,.24),'#e6d3ad');
-        sunbed(m,placed(course,s-1.6,d+2.5,-.32),'#ede1c5');
-        if(index%3===1)hut(m,placed(course,s,course.edge(s,-1)-12,Math.PI*.5),fabric[index%4]);
+        scenic(course,s,d,.22,2.8,2.8,q=>umbrella(m,q,fabric[index%4]));
+        scenic(course,s+2.2,d+1.6,.24,.8,2.1,q=>sunbed(m,q,'#e6d3ad'));
+        scenic(course,s-1.6,d+2.5,-.32,.8,2.1,q=>sunbed(m,q,'#ede1c5'));
+        if(index%3===1)scenic(course,s,course.edge(s,-1)-12,Math.PI*.5,9.3,6.7,q=>hut(m,q,fabric[index%4]));
       }else if(s<1740){
         const d=course.edge(s,1)+11;
-        if(index%4===1)hotel(m,placed(course,s,d+12,0),{type:'hotel',d,s,style:index%3,w:17,l:28,h:13});
-        else if(index%4===3)hotel(m,placed(course,s,-course.halfAt(s)-22,0),{type:'pavilion',d:-22,s,style:index%3,w:15,l:20,h:6.7});
+        if(index%4===1)scenic(course,s,d+12,0,20,29,q=>hotel(m,q,{type:'hotel',d,s,style:index%3,w:17,l:28,h:13}));
+        else if(index%4===3)scenic(course,s,-course.halfAt(s)-22,0,18,21,q=>hotel(m,q,{type:'pavilion',d:-22,s,style:index%3,w:15,l:20,h:6.7}));
         else {
-          hut(m,placed(course,s,d,Math.PI/2),fabric[index%4]);
-          umbrella(m,placed(course,s+11,d-4,.37),fabric[(index+1)%4]);
+          scenic(course,s,d,Math.PI/2,9.3,6.7,q=>hut(m,q,fabric[index%4]));
+          scenic(course,s+11,d-4,.37,2.8,2.8,q=>umbrella(m,q,fabric[(index+1)%4]));
         }
         const side=index%4===3?1:-1;
         if(index%3!==0){
           const station=s+7, dl=course.edge(station,side)+side*7.0;
-          const deck=placed(course,station,dl,side>0?Math.PI:0);
-          beachTerrace(m,deck,index);
+          scenic(course,station,dl,side>0?Math.PI:0,6.8,14.5,q=>beachTerrace(m,q,index));
         }
       }else if(s<2790){
         const d=course.edge(s,1)+2.5;
-        const reeds=(station,offset,angle)=>{
-          const q=placed(course,station,offset,angle);
-          q.y=Math.max(q.y,course.at(station,offset).y-.64);
-          return q;
-        };
         for(let i=0;i<7;i++){
           const station=s+2.25*i;
           if(station>=2790)break;
-          reedClump(m,reeds(station,course.edge(station,1)+2.4+i%3*1.35,.42+i),index+i);
+          scenic(course,station,course.edge(station,1)+2.4+i%3*1.35,.42+i,2,2,q=>reedClump(m,q,index+i));
         }
-        m.addDetails(()=>reedClump(m,reeds(s+8,d-.18,.21),index+18));
-        if(index%3===0)tree(m,placed(course,s,course.edge(s,-1)-16),index,1,.69);
+        m.addDetails(()=>scenic(course,s+8,d-.18,.21,2,2,q=>reedClump(m,q,index+18)));
+        if(index%3===0)scenic(course,s,course.edge(s,-1)-16,0,4.5,4.5,q=>tree(m,q,index,1,.69));
       }else {
         for(const side of [-1,1]){
           const d=course.edge(s,side)+side*(7+index%4);
-          const p=placed(course,s,d);
-          if(index%3===0)tree(m,p,index,1,.78);
-          else {
-            rock(m,p,2.42,.90,1.28,'#b9a784');
-            reedClump(m,local(p,2,.07,0),index);
-          }
-          if(side<0)sandMound(m,placed(course,s,course.edge(s,side)-22.5,.57),index);
+          if(index%3===0)scenic(course,s,d,0,4.8,4.8,q=>tree(m,q,index,1,.78));
+          else scenic(course,s,d,0,6,3,q=>{
+            rock(m,q,2.42,.90,1.28,'#b9a784');
+            grassTuft(m,local(q,2,.02,0),index,1.25,['#7e7849','#9b8a52','#a9935c']);
+          });
+          if(side<0)scenic(course,s,course.edge(s,side)-22.5,.57,24,17,q=>sandMound(m,q,index));
         }
       }
     }
@@ -318,8 +352,8 @@
       if(s>=930&&s<1740 || s>=2760)continue;
       const index=Math.round(s/174);
       const d=course.edge(s,-1)-44-(index%3)*7;
-      if(s===64)hotel(m,placed(course,s,d,0),{type:'hotel',d,s,style:0,w:15,l:26,h:12});
-      else resortSilhouette(m,placed(course,s,d,.07*Math.sin(index)),index);
+      if(s===64)scenic(course,s,d,0,18,27,q=>hotel(m,q,{type:'hotel',d,s,style:0,w:15,l:26,h:12}));
+      else scenic(course,s,d,.07*Math.sin(index),15+index%3*3,26+index%4*4,q=>resortSilhouette(m,q,index));
     }
     for(let s=Math.ceil((a-9)/93)*93+9;s<b;s+=93){
       const side=s<930?-1:1;
@@ -343,7 +377,7 @@
         const colorsAt=[shore,shore,sand,dune,sand,dune,sand,shore,shore];
         for(let i=1;i<a.length;i++){
           mesh.surface([p(a[i-1],s),p(a[i],s),p(b[i],e),p(b[i-1],e)],
-            [colorsAt[i-1],colorsAt[i],colorsAt[i],colorsAt[i-1]]);
+            [colorsAt[i-1],colorsAt[i],colorsAt[i],colorsAt[i-1]],terrainKinds.sand);
         }
         for(const side of [-1,1]){
           const p=(s,offset)=>[shoreline(s,side)+side*offset,WATER,s];
@@ -389,11 +423,13 @@
       yield {mesh};
     }
     yield* landscape();
-    for(const [propIndex,prop] of course.destructibles.entries()){
-      const mesh=new Mesh(), q={...course.at(prop.s,prop.d),h:course.at(prop.s,prop.d).h+.25};
-      if(prop.type==='umbrella')umbrella(mesh,q,fabric[propIndex%4],.79);
-      else sunbed(mesh,q,fabric[propIndex%4]);
-      yield {mesh,propIndex};
+    for(const [index,prop] of course.beachProps.entries()){
+      const mesh=new Mesh(), d=course.edge(prop.s,prop.side)+prop.side*3.2;
+      const placedProp=scenic(course,prop.s,d,.25,prop.type==='umbrella'?2.8:.8,prop.type==='umbrella'?2.8:2.1,q=>{
+        if(prop.type==='umbrella')umbrella(mesh,q,fabric[index%4]);
+        else sunbed(mesh,q,fabric[index%4]);
+      });
+      if(placedProp)yield {mesh};
     }
   }
   BSR.mamaiaMeshes=mamaiaMeshes;
